@@ -4,7 +4,7 @@
 
 	/** @type {{children: import('svelte').Snippet}} */
 
-	import { ClerkProvider, Show, SignInButton, SignUpButton, UserButton } from 'svelte-clerk';
+	import { ClerkProvider } from 'svelte-clerk';
 	
 	let { children } = $props();
 </script>
@@ -14,6 +14,5 @@
 </svelte:head>
 
 <ClerkProvider>
-
 	{@render children()}
 </ClerkProvider>
