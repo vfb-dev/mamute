@@ -12,18 +12,18 @@
 	--card-foreground: oklch(0.145 0 0);
 	--popover: oklch(1 0 0);
 	--popover-foreground: oklch(0.145 0 0);
-	--primary: oklch(0.205 0 0);
-	--primary-foreground: oklch(0.985 0 0);
+	--primary: #57FF8D;
+	--primary-foreground: #0c2b19;
 	--secondary: oklch(0.97 0 0);
 	--secondary-foreground: oklch(0.205 0 0);
 	--muted: oklch(0.97 0 0);
 	--muted-foreground: oklch(0.556 0 0);
-	--accent: oklch(0.97 0 0);
-	--accent-foreground: oklch(0.205 0 0);
+	--accent: #e5faed;
+	--accent-foreground: #14512d;
 	--destructive: oklch(0.577 0.245 27.325);
 	--border: oklch(0.922 0 0);
 	--input: oklch(0.922 0 0);
-	--ring: oklch(0.708 0 0);
+	--ring: #19713d;
 	--chart-1: oklch(0.87 0 0);
 	--chart-2: oklch(0.556 0 0);
 	--chart-3: oklch(0.439 0 0);
@@ -126,4 +126,29 @@
 	html {
 		@apply font-sans;
 	}
+}
+
+.app-shell {
+	--app-content-width: min(calc(100% - clamp(2rem, 6vw, 4rem)), 70rem);
+	--app-grid-line: #dfeee5;
+
+	display: flex;
+	min-height: 100svh;
+	flex-direction: column;
+	background-color: #f6fcf8;
+	background-image:
+		linear-gradient(to right, var(--app-grid-line) 1px, transparent 1px),
+		linear-gradient(to bottom, var(--app-grid-line) 1px, transparent 1px);
+	background-position: center top;
+	background-size: 20px 20px;
+}
+
+.app-content {
+	display: flex;
+	width: var(--app-content-width);
+	flex: 1;
+	flex-direction: column;
+	align-items: flex-start;
+	margin-inline: auto;
+	padding-block: 1.75rem;
 }

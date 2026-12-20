@@ -2,6 +2,6 @@
     import { SignIn } from 'svelte-clerk';
 </script>
 
-<main class="flex h-screen w-full items-center justify-center">
+<main class="flex w-full flex-1 items-center justify-center">
     <SignIn />
 </main>

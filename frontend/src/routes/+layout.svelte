@@ -1,18 +1,23 @@
 <script>
 	import './layout.css';
-	import favicon from '#lib/assets/favicon.svg';
+	import favicon from '#lib/assets/mamute-logo-engraved.png';
+	import Navbar from '#lib/components/Navbar.svelte';
+	import { ClerkProvider } from 'svelte-clerk';
 
 	/** @type {{children: import('svelte').Snippet}} */
-
-	import { ClerkProvider } from 'svelte-clerk';
-	
 	let { children } = $props();
 </script>
 
 <svelte:head>
-	<link rel="icon" href={favicon} />
+	<link rel="icon" type="image/png" href={favicon} />
+	<title>Mamute</title>
 </svelte:head>
 
 <ClerkProvider>
-	{@render children()}
+	<div class="app-shell">
+		<Navbar />
+		<div class="app-content">
+			{@render children()}
+		</div>
+	</div>
 </ClerkProvider>
