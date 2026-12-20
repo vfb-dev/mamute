@@ -5,22 +5,22 @@
 	import { ArrowUpRight, House, Menu, Sparkles, UserRound, X } from '@lucide/svelte';
 	import { UserButton, useClerkContext } from 'svelte-clerk';
 
-	// Use the server session until Clerk finishes loading in the browser.
+	// Use a sessão do servidor enquanto o Clerk carrega no navegador.
 	const clerk = useClerkContext();
 	const signedIn = $derived(clerk.isLoaded ? Boolean(clerk.auth.userId) : page.data.signedIn);
 
-	// Signed-in navigation links and their icons.
+	// Links e ícones da navegação de usuários conectados.
 	const links = [
-		{ href: '/', label: 'Home', icon: House },
-		{ href: '/generate-program', label: 'Generate', icon: Sparkles },
-		{ href: '/profile', label: 'Profile', icon: UserRound }
+		{ href: '/', label: 'Início', icon: House },
+		{ href: '/generate-program', label: 'Gerar', icon: Sparkles },
+		{ href: '/profile', label: 'Perfil', icon: UserRound }
 	];
 
-	// Tailwind classes for navigation links and keyboard focus.
+	// Classes Tailwind dos links de navegação e do foco do teclado.
 	const focusStyles = 'focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-ring';
 	const linkStyles = 'inline-flex min-h-11 items-center gap-1.75 rounded-md text-[0.8125rem] whitespace-nowrap sm:min-h-9';
 
-	// Mobile menu state and keyboard controls.
+	// Estado do menu no celular e controles de teclado.
 	let menuOpen = $state(false);
 	/** @type {HTMLButtonElement | undefined} */
 	let menuButton = $state();
@@ -40,10 +40,10 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<!-- Sticky header and page-width container -->
+<!-- Cabeçalho fixo e contêiner com a largura da página. -->
 <header class="sticky top-0 z-10 border-b border-[#dbeae1] bg-white text-[#172b20]">
 	<div class="mx-auto flex min-h-14 w-(--app-content-width) items-center justify-between">
-		<!-- Mamute logo and wordmark linking to Home -->
+		<!-- Logo e nome do Mamute com link para o início. -->
 		<a
 			class={['inline-flex items-center gap-2.5 rounded-md text-xl leading-normal font-[760] tracking-[-0.045em]', focusStyles]}
 			href="/"
@@ -54,7 +54,7 @@
 		</a>
 
 		{#if signedIn}
-			<!-- Mobile menu toggle for signed-in users -->
+			<!-- Botão do menu no celular para usuários conectados. -->
 			<button
 				bind:this={menuButton}
 				class={[
@@ -63,7 +63,7 @@
 					focusStyles
 				]}
 				type="button"
-				aria-label={menuOpen ? 'Close navigation' : 'Open navigation'}
+				aria-label={menuOpen ? 'Fechar menu de navegação' : 'Abrir menu de navegação'}
 				aria-expanded={menuOpen}
 				aria-controls="main-navigation"
 				onclick={() => (menuOpen = !menuOpen)}
@@ -75,7 +75,7 @@
 				{/if}
 			</button>
 
-			<!-- Signed-in navigation and its mobile dropdown layout -->
+			<!-- Navegação de usuários conectados e menu no celular. -->
 			<nav
 				id="main-navigation"
 				class={[
@@ -84,7 +84,7 @@
 					'max-sm:absolute max-sm:inset-x-0 max-sm:top-[calc(100%+0.5rem)] max-sm:mx-auto max-sm:w-(--app-content-width)',
 					'max-sm:flex-col max-sm:rounded-[0.75rem] max-sm:border max-sm:border-[#dbeae1] max-sm:bg-white max-sm:p-2',
 				]}
-				aria-label="Main navigation"
+				aria-label="Navegação principal"
 			>
 				{#each links as { href, label, icon: Icon } (href)}
 					<a
@@ -103,7 +103,7 @@
 					</a>
 				{/each}
 
-				<!-- Get Started button and Clerk account menu -->
+				<!-- Botão de início e menu da conta do Clerk. -->
 				<div class="flex items-center gap-2 max-sm:mt-1 sm:ms-2.5">
 					<a
 						class={[
@@ -115,7 +115,7 @@
 						href="/generate-program"
 						onclick={closeMenu}
 					>
-						Get Started
+						Começar
 						<ArrowUpRight size={15} aria-hidden="true" />
 					</a>
 
@@ -125,20 +125,20 @@
 				</div>
 			</nav>
 		{:else}
-			<!-- Sign In and Sign Up buttons for guests -->
-			<nav class="flex items-center gap-2 sm:gap-3" aria-label="Account">
+			<!-- Botões para entrar e criar uma conta. -->
+			<nav class="flex items-center gap-2 sm:gap-3" aria-label="Conta">
 				<a
 					class={[
 						linkStyles,
 						focusStyles,
-						'border border-[#24834a] px-3 font-[650] text-accent-foreground hover:bg-accent'
+						'border border-[#24834a] px-3 font-[650] text-accent-foreground hover:bg-accent max-[22rem]:px-2'
 					]}
 					href="/sign-in"
 				>
-					Sign In
+					Entrar
 				</a>
-				<a class={[linkStyles, focusStyles, primaryButtonStyles, 'px-3']} href="/sign-up">
-					Sign Up
+				<a class={[linkStyles, focusStyles, primaryButtonStyles, 'px-3 max-[22rem]:px-2']} href="/sign-up">
+					Criar conta
 				</a>
 			</nav>
 		{/if}

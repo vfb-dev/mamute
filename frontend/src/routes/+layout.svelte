@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import favicon from '#lib/assets/mamute-logo-engraved.png';
 	import Navbar from '#lib/components/Navbar.svelte';
+	import { ptBR } from '@clerk/localizations/pt-BR';
 	import { ClerkProvider } from 'svelte-clerk';
 
 	/** @type {{children: import('svelte').Snippet}} */
@@ -14,7 +15,7 @@
 	<title>Mamute</title>
 </svelte:head>
 
-<ClerkProvider>
+<ClerkProvider localization={ptBR}>
 	<div class="app-shell">
 		<Navbar />
 		
