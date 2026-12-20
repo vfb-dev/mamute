@@ -1,6 +1,7 @@
 <script>
 	import { page } from '$app/state';
 	import mamuteLogo from '#lib/assets/mamute-logo-engraved.png';
+	import { primaryButtonStyles } from '#lib/primary-button.js';
 	import { ArrowUpRight, House, Menu, Sparkles, UserRound, X } from '@lucide/svelte';
 	import { UserButton, useClerkContext } from 'svelte-clerk';
 
@@ -15,11 +16,9 @@
 		{ href: '/profile', label: 'Profile', icon: UserRound }
 	];
 
-	// Shared Tailwind classes for links, primary buttons, and keyboard focus.
+	// Tailwind classes for navigation links and keyboard focus.
 	const focusStyles = 'focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-ring';
 	const linkStyles = 'inline-flex min-h-11 items-center gap-1.75 rounded-md text-[0.8125rem] whitespace-nowrap sm:min-h-9';
-	const primaryLinkStyles =
-		'bg-primary px-3 font-[650] text-primary-foreground hover:bg-[#36ee73]';
 
 	// Mobile menu state and keyboard controls.
 	let menuOpen = $state(false);
@@ -110,8 +109,8 @@
 						class={[
 							linkStyles,
 							focusStyles,
-							primaryLinkStyles,
-							'max-sm:flex-1 max-sm:justify-between'
+							primaryButtonStyles,
+							'px-3 max-sm:flex-1 max-sm:justify-between'
 						]}
 						href="/generate-program"
 						onclick={closeMenu}
@@ -138,7 +137,7 @@
 				>
 					Sign In
 				</a>
-				<a class={[linkStyles, focusStyles, primaryLinkStyles]} href="/sign-up">
+				<a class={[linkStyles, focusStyles, primaryButtonStyles, 'px-3']} href="/sign-up">
 					Sign Up
 				</a>
 			</nav>
