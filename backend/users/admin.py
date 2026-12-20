@@ -1,0 +1,20 @@
+from django.contrib import admin
+from .models import UserProfile
+
+
+@admin.register(UserProfile)
+class UserProfileAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "name",
+        "clerk_id",
+    )
+
+    search_fields = (
+        "name",
+        "clerk_id",
+    )
+
+    readonly_fields = (
+        "clerk_id",
+    )

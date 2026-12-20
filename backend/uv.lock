@@ -16,6 +16,7 @@ name = "backend"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "django" },
     { name = "djangorestframework" },
     { name = "psycopg2-binary" },
     { name = "python-decouple" },
@@ -23,6 +24,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "django", specifier = ">=6.1.4" },
     { name = "djangorestframework", specifier = ">=3.18.3" },
     { name = "psycopg2-binary", specifier = ">=2.9.13" },
     { name = "python-decouple", specifier = ">=3.8" },
