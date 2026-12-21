@@ -17,8 +17,11 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path, include
 
+from users.webhooks import clerk_webhook
+
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("webhooks/clerk", clerk_webhook, name="clerk-webhook"),
 
     path("api/users/", include("users.urls")),
     path("api/plans/", include("plans.urls")),
