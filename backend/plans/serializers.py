@@ -36,7 +36,7 @@ class MealSerializer(serializers.Serializer):
 
 class DietPlanSerializer(serializers.Serializer):
     daily_calories = serializers.IntegerField(
-        source="dailyCalories"
+        source="dailyCalories", allow_null=True
     )
     meals = MealSerializer(many=True)
 

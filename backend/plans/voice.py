@@ -1,0 +1,103 @@
+"""Entrada HTTP e WebSocket da chamada, protegida pela sessão do Clerk."""
+
+from functools import lru_cache
+
+import jwt
+from asgiref.sync import sync_to_async
+from django.conf import settings
+from django.db import close_old_connections
+from fastapi import APIRouter, HTTPException, Request, WebSocket
+from fastapi.responses import JSONResponse
+
+from users.models import UserProfile
+
+from .coach import run_call
+from .serializers import PlanSerializer
+
+
+router = APIRouter(prefix="/api/voice")
+active_calls = set()
+
+
+@lru_cache(maxsize=1)
+def signing_keys(issuer):
+    return jwt.PyJWKClient(f"{issuer}/.well-known/jwks.json", timeout=5)
+
+
+def verify_session(token, origin):
+    issuer = settings.CLERK_ISSUER
+    if not issuer.startswith("https://"):
+        raise HTTPException(503, "Configure CLERK_ISSUER no backend.")
+    if not token:
+        raise HTTPException(401, "Entre novamente para continuar.")
+    try:
+        key = signing_keys(issuer).get_signing_key_from_jwt(token)
+        claims = jwt.decode(
+            token, key.key, algorithms=["RS256"], issuer=issuer,
+            options={"require": ["exp", "nbf", "iat", "sub", "sid", "azp"]},
+        )
+    except jwt.PyJWKClientConnectionError:
+        raise HTTPException(503, "Não foi possível consultar o Clerk.") from None
+    except jwt.PyJWTError:
+        raise HTTPException(401, "Sua sessão expirou. Entre novamente.") from None
+
+    if (claims["azp"] not in settings.VOICE_ORIGINS
+            or (origin and claims["azp"] != origin)
+            or claims.get("sts") == "pending"):
+        raise HTTPException(403, "Sessão ou origem não autorizada.")
+    return claims["sub"]
+
+
+@sync_to_async
+def get_profile(connection):
+    close_old_connections()
+    try:
+        clerk_id = verify_session(connection.cookies.get("__session"), connection.headers.get("origin"))
+        return UserProfile.objects.get(clerk_id=clerk_id, user__is_active=True)
+    except UserProfile.DoesNotExist:
+        raise HTTPException(409, "Seu perfil ainda não foi sincronizado com o Mamute.") from None
+    finally:
+        close_old_connections()
+
+
+def check_available(profile):
+    if not settings.OPENAI_API_KEY:
+        raise HTTPException(503, "O serviço de voz ainda não foi configurado no Mamute.")
+    if profile.pk in active_calls:
+        raise HTTPException(409, "Você já tem uma chamada em andamento.")
+
+
+@router.get("/status")
+async def status(request: Request):
+    profile = await get_profile(request)
+    check_available(profile)
+    return JSONResponse({"ready": True}, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/plan")
+async def current_plan(request: Request):
+    profile = await get_profile(request)
+    plan = await profile.plans.filter(is_active=True).order_by("-created_at").afirst()
+    return JSONResponse(
+        PlanSerializer(plan).data if plan else None, headers={"Cache-Control": "private, no-store"}
+    )
+
+
+@router.websocket("/call")
+async def call(websocket: WebSocket):
+    if websocket.headers.get("origin") not in settings.VOICE_ORIGINS:
+        await websocket.close(code=1008)
+        return
+    try:
+        profile = await get_profile(websocket)
+        check_available(profile)
+    except HTTPException:
+        await websocket.close(code=1008)
+        return
+
+    active_calls.add(profile.pk)
+    try:
+        await websocket.accept()
+        await run_call(websocket, profile)
+    finally:
+        active_calls.discard(profile.pk)

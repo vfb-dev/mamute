@@ -8,6 +8,7 @@ const djangoTarget = process.env.CLERK_WEBHOOK_PROXY_TARGET || 'http://127.0.0.1
 export default defineConfig({
 	server: {
 		proxy: {
+			'/api/voice/': { target: djangoTarget, changeOrigin: true, ws: true },
 			'^/admin(?:[/?]|$)': { target: djangoTarget, changeOrigin: false },
 			'/static/admin/': { target: djangoTarget, changeOrigin: false },
 			'^/webhooks/clerk(?:\\?|$)': {

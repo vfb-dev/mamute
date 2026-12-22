@@ -23,7 +23,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    command: ["sh", "-c", "python manage.py migrate && exec python manage.py runserver 0.0.0.0:8000"]
+    command: ["sh", "-c", "python manage.py migrate && exec uvicorn backend.asgi:application --host 0.0.0.0 --port 8000 --ws-max-size 32768"]
 
   frontend:
     build: ./frontend

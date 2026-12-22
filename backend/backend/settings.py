@@ -138,3 +138,11 @@ MAILERS = {
         'BACKEND': 'django.core.mail.backends.console.EmailBackend',
     },
 }
+
+# Voice interview
+CLERK_ISSUER = config('CLERK_ISSUER', default='').rstrip('/')
+OPENAI_API_KEY = config('OPENAI_API_KEY', default='')
+VOICE_MODEL = config('VOICE_MODEL', default='gpt-5.4-mini')
+VOICE_ORIGINS = config(
+    'VOICE_ORIGINS', default='http://localhost:5173,http://127.0.0.1:5173', cast=Csv(),
+)
