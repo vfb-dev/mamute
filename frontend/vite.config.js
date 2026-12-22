@@ -3,11 +3,15 @@ import adapter from '@sveltejs/adapter-auto';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 
+const djangoTarget = process.env.CLERK_WEBHOOK_PROXY_TARGET || 'http://127.0.0.1:8000';
+
 export default defineConfig({
 	server: {
 		proxy: {
+			'^/admin(?:[/?]|$)': { target: djangoTarget, changeOrigin: false },
+			'/static/admin/': { target: djangoTarget, changeOrigin: false },
 			'^/webhooks/clerk(?:\\?|$)': {
-				target: process.env.CLERK_WEBHOOK_PROXY_TARGET || 'http://127.0.0.1:8000',
+				target: djangoTarget,
 				changeOrigin: true
 			}
 		}
