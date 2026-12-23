@@ -12,7 +12,8 @@
 	let unavailablePhoto = $state('');
 	let active = $state(false);
 	let chat = $state(false);
-	let canUseMic = $state(false);
+	let voiceHint = $state('');
+	let showVoiceHint = $state(false);
 	let connecting = $state(false);
 	let muted = $state(false);
 	let botSpeaking = $state(false);
@@ -60,7 +61,11 @@
 
 	const preview = new AbortController();
 	onMount(() => {
-		canUseMic = window.isSecureContext && typeof navigator.mediaDevices?.getUserMedia === 'function';
+		if (!window.isSecureContext) {
+			voiceHint = 'Para usar o microfone, abra o Mamute em HTTPS. Você pode conversar pelo chat sem microfone.';
+		} else if (typeof navigator.mediaDevices?.getUserMedia !== 'function') {
+			voiceHint = 'Este navegador não oferece acesso ao microfone. Use outro navegador ou converse pelo chat.';
+		}
 		void checkService(preview.signal).catch(() => {
 			if (!preview.signal.aborted) error = 'Não foi possível consultar o serviço de IA.';
 		});
@@ -97,6 +102,11 @@
 	/** @param {boolean} textOnly */
 	async function start(textOnly) {
 		if (active) return;
+		if (!textOnly && voiceHint) {
+			showVoiceHint = !showVoiceHint;
+			return;
+		}
+		showVoiceHint = false;
 		preview.abort();
 		chat = textOnly;
 		error = stage = '';
@@ -340,24 +350,28 @@
 				{connecting ? 'Cancelar' : chat ? 'Encerrar chat' : 'Encerrar chamada'}
 			</button>
 		{:else}
-			{#if canUseMic}
-				<button type="button" onclick={() => start(false)}
-					class={['inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-full px-5 text-sm sm:px-7 sm:text-base', primaryButtonStyles]}>
-					<Phone size={18} aria-hidden="true" /> {transcript.length ? 'Nova chamada' : 'Iniciar chamada'}
+			<div class="grid w-full max-w-sm gap-3 min-[360px]:grid-cols-2">
+				<button type="button" onclick={() => start(true)}
+					class={['inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-full px-2 text-sm sm:text-base', primaryButtonStyles]}>
+					<MessageCircle size={18} aria-hidden="true" /> {transcript.length ? 'Novo chat' : 'Iniciar chat'}
 				</button>
+				<button type="button" onclick={() => start(false)}
+					aria-expanded={voiceHint ? showVoiceHint : undefined}
+					aria-controls={voiceHint ? 'voice-hint' : undefined}
+					class="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-full border border-green-900/25 bg-white px-2 text-sm font-semibold text-green-900 hover:bg-accent aria-expanded:border-green-700 aria-expanded:bg-accent sm:text-base">
+					{#if voiceHint}<MicOff size={18} aria-hidden="true" />{:else}<Phone size={18} aria-hidden="true" />{/if}
+					{transcript.length ? 'Nova chamada' : 'Chamada de voz'}
+				</button>
+			</div>
+			{#if voiceHint}
+				<p id="voice-hint" hidden={!showVoiceHint} class="max-w-md text-sm leading-relaxed text-green-900">
+					{voiceHint}
+				</p>
 			{/if}
-			<button type="button" onclick={() => start(true)}
-				class={['inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-full px-5 text-sm sm:px-7 sm:text-base',
-					canUseMic ? 'border border-green-900/25 bg-white font-semibold text-green-900 hover:bg-accent' : primaryButtonStyles]}>
-				<MessageCircle size={18} aria-hidden="true" /> {transcript.length ? 'Novo chat' : 'Iniciar chat'}
-			</button>
 		{/if}
 	</div>
 	{#if !active}
-		<div class="max-w-lg space-y-2 text-xs leading-relaxed text-[#43574a]">
-			{#if !canUseMic}
-				<p class="font-medium">O chat funciona sem microfone. Para usar a voz, abra o site em HTTPS ou localhost em um navegador compatível.</p>
-			{/if}
+		<div class="max-w-lg text-xs leading-relaxed text-[#43574a]">
 			<p>
 				{#if provider === 'gemini'}
 					O Google Gemini processa suas mensagens e o áudio das chamadas. No plano gratuito, teste só com dados fictícios.
