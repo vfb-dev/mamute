@@ -1,4 +1,10 @@
 # Docker Commands
-docker compose --env-file backend/.env up --build -d
-docker compose --env-file backend/.env down
-docker compose --env-file backend/.env ps
+
+# Build and start frontend and backend
+sudo docker compose --env-file backend/.env -f compose.prod.yaml up -d --build frontend backend
+
+# Stop and remove containers and networks
+sudo docker compose --env-file backend/.env -f compose.prod.yaml down
+
+# Check container status
+sudo docker compose --env-file backend/.env -f compose.prod.yaml ps
