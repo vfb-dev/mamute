@@ -25,7 +25,7 @@ from users.models import UserProfile
 
 from .interview import Answers, Interview, Program, QUESTIONS, Turn, save_program
 from .models import Plan
-from .providers import GeminiInterviewSTT, gemini_response, public_error
+from .providers import gemini_response, public_error
 from .voice import active_calls, verify_session
 
 
@@ -71,6 +71,19 @@ class InterviewTests(SimpleTestCase):
         self.assertIn("73 quilos", interview.question)
         interview.advance(turn("confirmar"))
         self.assertEqual(interview.stage, "gerando")
+
+    @override_settings(AI_PROVIDER="gemini")
+    async def test_guided_height_units_and_speech(self):
+        for text in ("1,71", "1.71 m", "171 cm", "1m71", "um metro e setenta e um",
+                     "um e setenta e um", "cento e setenta e um centímetros"):
+            with self.subTest(text=text):
+                interview = Interview("")
+                interview.advance(turn("iniciar", age=31, weight=72.5))
+                for invalid in ("1,71 cm", "171 m", "350", "não sei"):
+                    await interview.respond(None, invalid)
+                    self.assertNotIn("height", interview.answers)
+                await interview.respond(None, text)
+                self.assertEqual(interview.answers["height"], 171)
 
     async def test_cancel_never_saves(self):
         interview = Interview("")
@@ -150,11 +163,18 @@ def gemini_result(payload):
     )])
 
 
-async def gemini_audio():
-    part = types.Part.from_bytes(data=b"\x00\x20" * 4800, mime_type="audio/L16;rate=24000")
-    yield types.GenerateContentResponse(candidates=[
-        types.Candidate(content=types.Content(parts=[part]), finish_reason="STOP")
-    ])
+def reply(ws, text):
+    ws.send_text(text)
+    assert ws.receive_json() == {"type": "user", "text": text}
+    return ws.receive_json()
+
+
+def complete_interview(ws):
+    assert ws.receive_json()["stage"] == "convite"
+    assert reply(ws, "Vamos começar")["text"] == QUESTIONS["age"]
+    for text in ("31", "72,5", "171", "nenhuma", "ganhar força", "1", "iniciante", "sem leite"):
+        question = reply(ws, text)
+    assert question["stage"] == "revisão"
 
 
 @override_settings(AI_PROVIDER="openai", OPENAI_API_KEY="test-key", VOICE_ORIGINS=[ORIGIN])
@@ -196,103 +216,81 @@ class CallTests(TransactionTestCase):
         with override_settings(AI_PROVIDER="unknown"):
             self.assertEqual(client.get("/api/voice/status").status_code, 503)
 
+    @override_settings(GEMINI_API_KEY="fake-key")
     async def test_gemini_invalid_or_blocked_response(self):
         with patch.object(AsyncModels, "generate_content") as generate:
-            client = SimpleNamespace(models=SimpleNamespace(generate_content=generate))
             generate.return_value = gemini_result({"name": ""})
             with self.assertRaises(ValidationError):
-                await gemini_response(client, "Teste", {}, Program, 100)
+                await gemini_response("Teste", {}, Program, 100)
             generate.return_value = types.GenerateContentResponse(candidates=[])
             with self.assertRaises(ValueError):
-                await gemini_response(client, "Teste", {}, Program, 100)
+                await gemini_response("Teste", {}, Program, 100)
         self.assertFalse(await Plan.objects.aexists())
 
-    async def test_gemini_quota_error_is_safe(self):
-        async def quota(*args, **kwargs):
-            raise RuntimeError("429 RESOURCE_EXHAUSTED: informação privada")
-
-        stt = GeminiInterviewSTT(quota, Interview(""))
-        frames = [frame async for frame in stt.run_stt(b"test")]
-        self.assertEqual(frames[0].error, "quota_exceeded")
+    def test_gemini_quota_error_is_safe(self):
+        self.assertEqual(public_error("429 RESOURCE_EXHAUSTED: informação privada"), "quota_exceeded")
         self.assertEqual(public_error("detalhes da API"), "voice_unavailable")
-
-    @override_settings(
-        AI_PROVIDER="gemini", GEMINI_API_KEY="fake-key", OPENAI_API_KEY="",
-        GEMINI_USE_PROFILE_NAME=False, GEMINI_MODEL="gemini-3.1-flash-lite",
-        GEMINI_TTS_MODEL="gemini-3.8-flash-lite-tts",
-    )
-    async def test_gemini_call(self):
-        utterances = ["Sim", "Meus dados", "Pode salvar"]
-        turns = [turn("iniciar"), turn("responder", **ALL), turn("confirmar")]
-        responses = [
-            gemini_result({**answer.model_dump(), "transcript": text})
-            for answer, text in zip(turns, utterances, strict=True)
-        ]
-        responses.append(gemini_result(PROGRAM.model_dump()))
-        with (
-            patch.object(AsyncModels, "generate_content", side_effect=responses) as generate,
-            patch.object(AsyncModels, "generate_content_stream",
-                         side_effect=lambda **kwargs: gemini_audio()) as speech,
-            patch("plans.providers.AsyncOpenAI") as openai,
-        ):
-            await self.exercise_call(utterances)
-            openai.assert_not_called()
-        self.assertEqual(generate.await_count, 4)
-        for call in generate.await_args_list[:3]:
-            self.assertEqual(call.kwargs["model"], "gemini-3.1-flash-lite")
-            parts = call.kwargs["contents"][0].parts
-            self.assertEqual(parts[1].inline_data.mime_type, "audio/wav")
-            self.assertTrue(parts[1].inline_data.data.startswith(b"RIFF"))
-            self.assertNotIn("Ana", parts[0].text)
-        plan_parts = generate.await_args.kwargs["contents"][0].parts
-        self.assertEqual(len(plan_parts), 1)
-        self.assertEqual(json.loads(plan_parts[0].text), ALL)
-        self.assertEqual(speech.await_count, 5)
-        for call in speech.await_args_list:
-            self.assertEqual(call.kwargs["model"], "gemini-3.8-flash-lite-tts")
-            self.assertEqual(call.kwargs["config"].speech_config.language_code, "pt-BR")
-            self.assertNotIn("Ana", call.kwargs["contents"][0].parts[0].text)
 
     @override_settings(AI_PROVIDER="gemini", GEMINI_API_KEY="fake-key", GEMINI_USE_PROFILE_NAME=False)
     @patch("plans.voice.verify_session", return_value="user_1")
-    def test_text_chat_reviews_corrects_and_saves_without_audio(self, _verify):
-        responses = [
-            gemini_result(turn("responder", **ALL).model_dump()),
-            gemini_result(turn("responder", weight=73).model_dump()),
-            gemini_result(PROGRAM.model_dump()),
-        ]
+    def test_browser_voice_only_sends_reviewed_data_to_gemini_once(self, _verify):
         with (
-            patch.object(AsyncModels, "generate_content", side_effect=responses) as generate,
-            patch("plans.providers.GeminiTTSService") as tts,
-            patch("plans.providers.GeminiInterviewSTT") as stt,
-            TestClient(application).websocket_connect("/api/voice/chat", headers={"origin": ORIGIN}) as ws,
+            patch.object(AsyncModels, "generate_content", return_value=gemini_result(PROGRAM.model_dump())) as generate,
+            patch.object(AsyncModels, "generate_content_stream") as speech,
+            patch("plans.providers.AsyncOpenAI") as openai,
+            TestClient(application).websocket_connect("/api/voice/call", headers={"origin": ORIGIN}) as ws,
         ):
-            def reply(text):
-                ws.send_text(text)
-                self.assertEqual(ws.receive_json(), {"type": "user", "text": text})
-                return ws.receive_json()
-
-            greeting = ws.receive_json()
-            self.assertEqual(greeting["stage"], "convite")
-            self.assertNotIn("Ana", greeting["text"])
-            self.assertEqual(reply("Vamos começar")["text"], QUESTIONS["age"])
-            self.assertEqual(reply("Meus dados")["stage"], "revisão")
-            self.assertEqual(reply("Corrigir dados")["stage"], "correção")
-            self.assertIn("73 quilos", reply("Peso 73 kg")["text"])
+            self.assertNotIn("Ana", ws.receive_json()["text"])
+            ws.send_bytes(b"audio")
+            self.assertEqual(ws.receive_json()["error"], "invalid_message")
+            self.assertEqual(reply(ws, "Sim.")["text"], QUESTIONS["age"])
+            for invalid in ("Gerar e salvar", "-31", "31 ou 32", "121"):
+                self.assertEqual(reply(ws, invalid)["count"], 0)
+            self.assertEqual(reply(ws, "Tenho trinta e um anos.")["text"], QUESTIONS["weight"])
+            self.assertEqual(reply(ws, "Peso 72,5 kg")["text"], QUESTIONS["height"])
+            self.assertEqual(reply(ws, "Um metro e setenta e um")["text"], QUESTIONS["injuries"])
+            self.assertEqual(reply(ws, "Sim")["count"], 3)
+            self.assertEqual(reply(ws, "Não.")["text"], QUESTIONS["fitness_goal"])
+            self.assertEqual(reply(ws, "ganhar força")["text"], QUESTIONS["workout_days"])
+            self.assertEqual(reply(ws, "8 dias")["count"], 5)
+            self.assertEqual(reply(ws, "um dia por semana")["text"], QUESTIONS["fitness_level"])
+            self.assertEqual(reply(ws, "iniciante")["text"], QUESTIONS["dietary_restrictions"])
+            self.assertEqual(reply(ws, "sem leite")["stage"], "revisão")
+            self.assertEqual(reply(ws, "Sim, mas espere")["stage"], "revisão")
+            self.assertIn("Peso", reply(ws, "Não")["choices"])
+            self.assertEqual(reply(ws, "Peso")["text"], QUESTIONS["weight"])
+            self.assertEqual(reply(ws, "0")["stage"], "correção")
+            self.assertIn("73 quilos", reply(ws, "73")["text"])
+            self.assertIn("72,5 quilos", reply(ws, "Peso 72,5 kg")["text"])
+            generate.assert_not_called()
             self.assertFalse(Plan.objects.exists())
-            self.assertEqual(reply("Gerar e salvar")["stage"], "gerando")
+            self.assertEqual(reply(ws, "Sim, pode salvar.")["stage"], "gerando")
             done = ws.receive_json()
             self.assertEqual(done["stage"], "encerrada")
             self.assertEqual(Plan.objects.get(user=self.profile).pk, done["planId"])
-            self.assertEqual(generate.await_count, 3)
-            for call in generate.await_args_list:
-                parts = call.kwargs["contents"][0].parts
-                self.assertEqual(len(parts), 1)
-                self.assertIsNone(parts[0].inline_data)
-            self.assertEqual(json.loads(parts[0].text)["weight"], 73)
-            tts.assert_not_called()
-            stt.assert_not_called()
+            generate.assert_awaited_once()
+            parts = generate.await_args.kwargs["contents"][0].parts
+            self.assertEqual(len(parts), 1)
+            self.assertIsNone(parts[0].inline_data)
+            self.assertEqual(json.loads(parts[0].text), ALL)
+            speech.assert_not_called()
+            openai.assert_not_called()
         self.assertNotIn(self.profile.pk, active_calls)
+
+    @override_settings(AI_PROVIDER="gemini", GEMINI_API_KEY="fake-key")
+    @patch("plans.voice.verify_session", return_value="user_1")
+    def test_gemini_chat_cancel_is_free(self, _verify):
+        with (
+            patch("plans.providers.genai.Client") as gemini,
+            TestClient(application).websocket_connect("/api/voice/chat", headers={"origin": ORIGIN}) as ws,
+        ):
+            complete_interview(ws)
+            self.assertEqual(reply(ws, "Corrigir dados")["stage"], "correção")
+            self.assertEqual(reply(ws, "Gerar e salvar")["stage"], "correção")
+            self.assertIn("175 centímetros", reply(ws, "altura 1,75 m")["text"])
+            self.assertEqual(reply(ws, "Encerrar")["stage"], "encerrada")
+            gemini.assert_not_called()
+            self.assertFalse(Plan.objects.exists())
 
     @patch("plans.voice.verify_session", return_value="user_1")
     def test_chat_rejects_invalid_input_recovers_from_quota_and_releases_session(self, _verify):
@@ -327,44 +325,22 @@ class CallTests(TransactionTestCase):
     def test_chat_can_retry_generation_without_repeating_answers(self, _verify):
         with (
             patch.object(AsyncModels, "generate_content", side_effect=[
-                gemini_result(turn("responder", **ALL).model_dump()),
                 RuntimeError("429 RESOURCE_EXHAUSTED"),
                 gemini_result(PROGRAM.model_dump()),
             ]) as ask,
             TestClient(application).websocket_connect("/api/voice/chat", headers={"origin": ORIGIN}) as ws,
         ):
-            self.assertEqual(ws.receive_json()["stage"], "convite")
-            for text, stage in (("Vamos começar", "perguntas"), ("Meus dados", "revisão"),
-                                ("Gerar e salvar", "gerando")):
-                ws.send_text(text)
-                self.assertEqual(ws.receive_json()["type"], "user")
-                self.assertEqual(ws.receive_json()["stage"], stage)
+            complete_interview(ws)
+            ask.assert_not_called()
+            self.assertEqual(reply(ws, "Gerar e salvar")["stage"], "gerando")
             self.assertEqual(ws.receive_json(), {
                 "type": "error", "error": "quota_exceeded", "stage": "revisão",
             })
             self.assertFalse(Plan.objects.exists())
-            ws.send_text("Gerar e salvar")
-            self.assertEqual(ws.receive_json()["type"], "user")
-            self.assertEqual(ws.receive_json()["stage"], "gerando")
+            ask.assert_awaited_once()
+            self.assertEqual(reply(ws, "Gerar e salvar")["stage"], "gerando")
             self.assertEqual(ws.receive_json()["planId"], Plan.objects.get().pk)
-            self.assertEqual(ask.await_count, 3)
-
-    @override_settings(AI_PROVIDER="gemini", GEMINI_API_KEY="fake-key")
-    async def test_gemini_voice_and_keyboard_share_the_same_interview(self):
-        responses = [
-            gemini_result({**turn("iniciar").model_dump(), "transcript": "Sim"}),
-            gemini_result(turn("responder", **ALL).model_dump()),
-            gemini_result({**turn("confirmar").model_dump(), "transcript": "Pode salvar"}),
-            gemini_result(PROGRAM.model_dump()),
-        ]
-        with (
-            patch.object(AsyncModels, "generate_content", side_effect=responses) as generate,
-            patch.object(AsyncModels, "generate_content_stream", side_effect=lambda **kwargs: gemini_audio()),
-        ):
-            await self.exercise_call(["Sim", "Meus dados", "Pode salvar"], typed_at=2)
-        content = generate.await_args_list[1].kwargs["contents"][0]
-        self.assertEqual(len(content.parts), 1)
-        self.assertEqual(json.loads(content.parts[0].text)["fala"], "Meus dados")
+            self.assertEqual(ask.await_count, 2)
 
     async def test_voice_call(self):
         """WebSocket, pipeline Pipecat e banco reais, sem enviar áudio à OpenAI."""
@@ -380,7 +356,7 @@ class CallTests(TransactionTestCase):
         ):
             await self.exercise_call(utterances)
 
-    async def exercise_call(self, utterances, typed_at=None):
+    async def exercise_call(self, utterances):
         connection = socket(ORIGIN)
         with (
             patch("plans.voice.verify_session", return_value="user_1"),
@@ -413,16 +389,7 @@ class CallTests(TransactionTestCase):
                         else:
                             stages.append(data["stage"])
                     if event["type"] == "bot-stopped-speaking":
-                        if len(stages) == typed_at:
-                            message = Frame()
-                            message.message.data = json.dumps({
-                                "label": "rtvi-ai", "type": "send-text", "id": "2",
-                                "data": {"content": utterances[typed_at - 1], "options": {}},
-                            })
-                            await connection.send_input({
-                                "type": "websocket.receive", "bytes": message.SerializeToString(),
-                            })
-                        elif len(stages) <= 3:
+                        if len(stages) <= 3:
                             await send_speech(connection)
                         elif stages[-1] == "encerrada":
                             break

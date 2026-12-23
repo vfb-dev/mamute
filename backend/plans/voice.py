@@ -139,7 +139,8 @@ async def chat(websocket: WebSocket):
 
 @router.websocket("/call")
 async def call(websocket: WebSocket):
-    await serve_interview(websocket, run_call)
+    # No modo Gemini, o navegador lê as perguntas e envia apenas a transcrição.
+    await serve_interview(websocket, run_chat if settings.AI_PROVIDER == "gemini" else run_call)
 
 
 async def serve_interview(websocket, run):

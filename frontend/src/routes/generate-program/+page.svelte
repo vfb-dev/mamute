@@ -5,6 +5,7 @@
 	import { onDestroy, onMount } from 'svelte';
 	import { useClerkContext } from 'svelte-clerk';
 	import Conversation from './Conversation.svelte';
+	import { canSpeak, listen, recognitionAPI, speak } from './browser-voice.js';
 
 	const clerk = useClerkContext();
 	const quotaError = 'O limite de uso do serviço de IA foi atingido. Tente novamente mais tarde.';
@@ -12,7 +13,14 @@
 	let unavailablePhoto = $state('');
 	let active = $state(false);
 	let chat = $state(false);
+	const browserVoice = $derived(!chat && provider === 'gemini');
 	let voiceHint = $state('');
+	let voiceNotice = $state('');
+	let micAvailable = $state(true);
+	/** @type {string[]} */
+	let choices = $state([]);
+	/** @type {AbortController | undefined} */
+	let speech;
 	let showVoiceHint = $state(false);
 	let connecting = $state(false);
 	let muted = $state(false);
@@ -34,7 +42,52 @@
 	/** @type {AbortController | undefined} */
 	let session;
 
+	function stopVoice() {
+		speech?.abort();
+		speech = undefined;
+		botSpeaking = userSpeaking = false;
+	}
+
+	async function listenForReply() {
+		if (!browserVoice || !waitingForReply || muted || botSpeaking || !session) return;
+		stopVoice();
+		speech = new AbortController();
+		const { signal } = speech;
+		try {
+			const text = await listen(signal, () => { userSpeaking = true; });
+			if (signal.aborted) return;
+			userSpeaking = false;
+			await send(text);
+		} catch (reason) {
+			if (signal.aborted) return;
+			stopVoice();
+			muted = true;
+			voiceNotice = reason instanceof Error && reason.message === 'no-speech'
+				? 'Não ouvi sua resposta. Ative o microfone para tentar de novo ou digite.'
+				: 'Não consegui ouvir pelo navegador. Verifique a permissão do microfone ou continue por texto.';
+		}
+	}
+
+	/** @param {string} text */
+	async function readQuestion(text) {
+		stopVoice();
+		speech = new AbortController();
+		const { signal } = speech;
+		botSpeaking = true;
+		const spoken = await speak(text, signal).catch(() => false);
+		if (signal.aborted) return;
+		botSpeaking = false;
+		if (stage === 'encerrada') {
+			await hangUp();
+			return;
+		}
+		if (!spoken && micAvailable) voiceNotice = 'Não consegui ler em voz alta. A pergunta está na conversa.';
+		await listenForReply();
+	}
+
 	async function hangUp(message = '') {
+		stopVoice();
+		voiceNotice = '';
 		session?.abort();
 		session = undefined;
 		socket?.close();
@@ -56,16 +109,20 @@
 			return false;
 		}
 		provider = data.provider;
+		micAvailable = true;
+		voiceHint = '';
+		if (provider === 'gemini') {
+			micAvailable = Boolean(recognitionAPI());
+			voiceHint = !micAvailable && !canSpeak()
+				? 'Este navegador não oferece voz. Você pode responder pelo chat.' : '';
+		} else if (!window.isSecureContext || typeof navigator.mediaDevices?.getUserMedia !== 'function') {
+			voiceHint = 'Para usar o microfone, abra o Mamute em HTTPS em um navegador compatível ou use o chat.';
+		}
 		return true;
 	}
 
 	const preview = new AbortController();
 	onMount(() => {
-		if (!window.isSecureContext) {
-			voiceHint = 'Para usar o microfone, abra o Mamute em HTTPS. Você pode conversar pelo chat sem microfone.';
-		} else if (typeof navigator.mediaDevices?.getUserMedia !== 'function') {
-			voiceHint = 'Este navegador não oferece acesso ao microfone. Use outro navegador ou converse pelo chat.';
-		}
 		void checkService(preview.signal).catch(() => {
 			if (!preview.signal.aborted) error = 'Não foi possível consultar o serviço de IA.';
 		});
@@ -73,9 +130,13 @@
 	});
 	onDestroy(() => { void hangUp(); });
 
-	/** @param {{type: string, text: string, stage: string, count: number, total: number, planId?: number, error?: string}} data */
+	/** @param {{type: string, text: string, stage: string, count: number, total: number, planId?: number, error?: string, choices?: string[]}} data */
 	function receive(data) {
 		if (data.type === 'error') {
+			if (browserVoice) {
+				stopVoice();
+				muted = true;
+			}
 			thinking = false;
 			stage = data.stage ?? stage;
 			waitingForReply = true;
@@ -93,9 +154,11 @@
 			count = data.count;
 			total = data.total;
 			saved = Boolean(data.planId);
+			choices = data.choices ?? [];
 		}
-		waitingForReply = chat && !thinking && stage !== 'gerando' && stage !== 'encerrada';
+		waitingForReply = (chat || browserVoice) && !thinking && stage !== 'gerando' && stage !== 'encerrada';
 		transcript.push({ name: thinking ? 'Você' : 'Mamute IA', text: data.text });
+		if (browserVoice && data.type === 'coach') void readQuestion(data.text);
 		if (chat && stage === 'encerrada') void hangUp();
 	}
 
@@ -113,6 +176,7 @@
 		count = total = 0;
 		saved = false;
 		transcript = [];
+		choices = [];
 		active = connecting = true;
 		session = new AbortController();
 		const { signal } = session;
@@ -126,19 +190,29 @@
 			}
 			const url = new URL(chat ? '/api/voice/chat' : '/api/voice/call', location.href);
 			url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-			if (chat) {
+			if (chat || browserVoice) {
+				if (browserVoice && !micAvailable) {
+					muted = true;
+					voiceNotice = window.isSecureContext
+						? 'Este navegador não reconhece fala. Ouça as perguntas e responda pelo teclado.'
+						: 'Abra o Mamute em HTTPS para usar o microfone. Você pode responder pelo teclado.';
+				}
 				socket = new WebSocket(url);
 				socket.onmessage = ({ data }) => {
 					if (signal.aborted) return;
 					try {
 						receive(JSON.parse(data));
 					} catch {
-						fail('Não consegui ler a resposta do Mamute. Inicie outro chat.');
+						fail('Não consegui ler a resposta do Mamute. Inicie outra conversa.');
 					}
 				};
-				socket.onclose = ({ reason }) => fail(reason === 'idle'
-					? 'O chat foi encerrado após 10 minutos sem atividade.'
-					: 'A conexão com o chat foi interrompida. Inicie outro chat.');
+				socket.onclose = ({ reason }) => {
+					// O servidor fecha o socket antes de o navegador terminar a despedida.
+					if (stage === 'encerrada') return;
+					fail(reason === 'idle'
+						? 'A conversa foi encerrada após 10 minutos sem atividade.'
+						: 'A conexão foi interrompida. Inicie outra conversa.');
+				};
 				return;
 			}
 			const [{ PipecatClient, LogLevel }, { WebSocketTransport, WavMediaManager }] = await Promise.all([
@@ -185,12 +259,13 @@
 	/** @param {string} text */
 	async function send(text) {
 		if (!session || !waitingForReply || userSpeaking || !text.trim()) return false;
+		if (browserVoice) stopVoice();
 		const { signal } = session;
 		waitingForReply = false;
 		thinking = true;
 		error = '';
 		try {
-			if (chat && socket?.readyState === WebSocket.OPEN) socket.send(text);
+			if (socket?.readyState === WebSocket.OPEN) socket.send(text);
 			else if (!chat && client) await client.sendText(text);
 			else throw new Error('Conexão encerrada');
 			return true;
@@ -206,6 +281,12 @@
 
 	function toggleMic() {
 		muted = !muted;
+		if (browserVoice) {
+			voiceNotice = '';
+			if (muted && !botSpeaking) stopVoice();
+			if (!muted) void listenForReply();
+			return;
+		}
 		client?.enableMic(!muted);
 		if (muted) userSpeaking = false;
 	}
@@ -318,9 +399,13 @@
 
 	{#if transcript.length}
 		<Conversation
-			{transcript} {stage} {count} {total} {active} {chat} {thinking} {send}
+			{transcript} {stage} {count} {total} {active} {chat} {thinking} {send} {choices}
 			enabled={waitingForReply && !userSpeaking}
 		/>
+	{/if}
+
+	{#if voiceNotice}
+		<p role="status" class="max-w-lg text-sm text-green-900">{voiceNotice}</p>
 	{/if}
 
 	{#if error}
@@ -336,7 +421,7 @@
 
 	<div class="flex w-full flex-wrap items-center justify-center gap-3">
 		{#if active}
-			{#if !chat && !connecting}
+			{#if !chat && !connecting && micAvailable && stage !== 'encerrada'}
 				<button type="button" onclick={toggleMic} aria-pressed={muted}
 					aria-label="Silenciar microfone" title={muted ? 'Ativar microfone' : 'Silenciar microfone'}
 					class="grid size-12 cursor-pointer place-items-center rounded-full border border-green-900/20 bg-white text-green-900 hover:bg-accent">
@@ -374,11 +459,13 @@
 		<div class="max-w-lg text-xs leading-relaxed text-[#43574a]">
 			<p>
 				{#if provider === 'gemini'}
-					O Google Gemini processa suas mensagens e o áudio das chamadas. No plano gratuito, teste só com dados fictícios.
+					Seu navegador lê as perguntas e transcreve a fala. Ele pode usar um serviço externo de voz.
+					O Gemini recebe apenas as respostas que você confirmar para gerar o programa.
+					No plano gratuito, teste só com dados fictícios.
 				{:else if provider === 'openai'}
 					A OpenAI processa suas mensagens e o áudio das chamadas.
 				{:else}
-					O serviço de IA processa suas mensagens e o áudio das chamadas.
+					Você poderá conferir as respostas antes de gerar o programa.
 				{/if}
 				O Mamute salva apenas o programa que você autorizar.
 			</p>

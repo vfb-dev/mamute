@@ -94,7 +94,7 @@ class Coach(FrameProcessor):
         self.audio.listening = False
         await self.rtvi.send_server_message({"type": "user", "text": frame.text})
         try:
-            await self.interview.respond(self.ask, frame.text, frame.result)
+            await self.interview.respond(self.ask, frame.text)
             await self.speak()
             if self.interview.stage == "gerando":
                 plan_id = await self.interview.generate(self.ask, self.profile)
@@ -124,7 +124,7 @@ async def run_call(websocket, profile):
     ))
     interview = Interview.for_profile(profile)
     rtvi = CallRTVI()
-    async with voice_services(interview) as (stt, tts, ask):
+    async with voice_services() as (stt, tts, ask):
         coach = Coach(profile, interview, ask, rtvi, audio)
         worker = PipelineWorker(
             Pipeline([transport.input(), vad, stt, coach, tts, transport.output()]),

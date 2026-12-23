@@ -7,6 +7,7 @@ from django.conf import settings
 from django.db import close_old_connections
 from pydantic import BaseModel, ConfigDict, Field
 
+from .guided import EXAMPLES, LABELS, answer_value, correction, normalize
 from .serializers import PlanSerializer
 
 
@@ -109,6 +110,7 @@ class Interview:
 
     def __init__(self, name):
         self.answers = {}
+        self.editing = None
         self.stage = "convite"
         greeting = f"Olá, {name}!" if name else "Olá!"
         self.question = (
@@ -124,62 +126,132 @@ class Interview:
             "count": len(self.answers),
             "total": len(QUESTIONS),
             "planId": plan_id,
+            "choices": list(LABELS.values()) if (
+                settings.AI_PROVIDER == "gemini" and self.stage == "correção" and not self.editing
+            ) else [],
         }
 
-    async def respond(self, ask, text, turn=None):
-        if not isinstance(turn, Turn):
-            # Os atalhos só valem na etapa correspondente, sem gastar uma requisição.
-            shortcut = {
-                ("convite", "vamos começar"): "iniciar",
-                ("revisão", "corrigir dados"): "corrigir",
-                ("revisão", "gerar e salvar"): "confirmar",
-            }.get((self.stage, text.strip().casefold()))
-            if shortcut:
-                turn = Turn(intent=shortcut, answers=Answers(**dict.fromkeys(QUESTIONS)))
+    async def respond(self, ask, text):
+        if settings.AI_PROVIDER == "gemini":
+            self.respond_guided(text)
+            return
+
+        shortcut = {
+            ("convite", "vamos começar"): "iniciar",
+            ("revisão", "corrigir dados"): "corrigir",
+            ("revisão", "gerar e salvar"): "confirmar",
+        }.get((self.stage, text.strip().casefold()))
+        if shortcut:
+            self.apply(shortcut)
+        else:
+            data = {**self.context(), "fala": text}
+            self.advance(await ask(EXTRACT, data, Turn, 1200))
+
+    def respond_guided(self, text):
+        """Interpreta uma resposta por pergunta. Só a revisão permite confirmar."""
+        command = normalize(text)
+        if command in {"encerrar", "quero encerrar", "cancelar", "desistir", "sair"}:
+            self.apply("encerrar")
+            return
+        if self.stage == "convite":
+            if command in {"sim", "vamos", "vamos comecar", "pode comecar", "comecar", "sim vamos comecar"}:
+                self.apply("iniciar")
+            elif command in {"nao", "agora nao"}:
+                self.apply("encerrar")
             else:
-                data = {**self.context(), "fala": text}
-                turn = await ask(EXTRACT, data, Turn, 1200)
-        self.advance(turn)
+                self.question = "Diga “vamos começar” para iniciar ou “encerrar” para sair."
+            return
+        if self.stage == "revisão":
+            if command in {"gerar e salvar", "pode gerar e salvar", "pode salvar", "confirmo",
+                           "sim", "sim pode salvar", "sim pode gerar e salvar"}:
+                self.apply("confirmar")
+                return
+            if command in {"corrigir", "corrigir dados", "quero corrigir", "nao"}:
+                self.apply("corrigir")
+                self.question = "Qual dado quer corrigir? Escolha uma opção ou diga, por exemplo, “peso”."
+                return
+            # Uma correção direta também é possível durante a revisão.
+            self.editing, text = correction(text)
+            if not self.editing:
+                self.question = "Diga “gerar e salvar” para confirmar ou “corrigir dados” para alterar uma resposta."
+                return
+            self.apply("corrigir")
+
+        if self.stage == "correção":
+            if command == "voltar":
+                self.editing = None
+                self.review()
+                return
+            if not self.editing:
+                self.editing, text = correction(text)
+                if not self.editing:
+                    self.question = "Escolha o dado a corrigir ou diga “voltar” para conferir o resumo."
+                    return
+            field = self.editing
+            if not text:
+                self.question = QUESTIONS[field]
+                return
+        elif self.stage == "perguntas":
+            field = next(key for key in QUESTIONS if key not in self.answers)
+        else:
+            return
+
+        try:
+            value = answer_value(field, text)
+            answers = Answers(**(dict.fromkeys(QUESTIONS) | {field: value}))
+        except ValueError:
+            self.question = EXAMPLES[field]
+            return
+        self.editing = None
+        self.apply("responder", answers.model_dump(exclude_none=True))
 
     def advance(self, turn):
+        self.apply(turn.intent, turn.answers.model_dump(exclude_none=True))
+
+    def apply(self, intent, changes=None):
         if self.stage in ("gerando", "encerrada"):
             return
-        if turn.intent == "encerrar":
+        if intent == "encerrar":
             self.stage = "encerrada"
             self.question = "Tudo bem! Não salvei suas respostas. Até a próxima!"
             return
         if self.stage == "convite":
-            if turn.intent != "iniciar":
+            if intent != "iniciar":
                 return
             self.stage = "perguntas"
 
-        changes = turn.answers.model_dump(exclude_none=True)
         if self.stage == "revisão" and not changes:
-            if turn.intent == "confirmar":
+            if intent == "confirmar":
                 self.stage = "gerando"
                 self.question = "Vou montar seu programa agora. Pode levar alguns segundos."
-            elif turn.intent == "corrigir":
+            elif intent == "corrigir":
                 self.stage = "correção"
                 self.question = "O que você quer corrigir? Diga o dado e o novo valor."
             return
         if self.stage == "correção" and not changes:
             return
 
-        self.answers.update(changes)
+        self.answers.update(changes or {})
         for field, question in QUESTIONS.items():
             if field not in self.answers:
                 self.question = question
                 return
 
+        self.review()
+
+    def review(self):
         a = self.answers
         days = "um dia" if a["workout_days"] == 1 else f"{a['workout_days']} dias"
         self.stage = "revisão"
+        prompt = "Posso gerar e salvar o programa no seu perfil ou quer corrigir alguma coisa?"
+        if settings.AI_PROVIDER == "gemini":
+            prompt = "Posso gerar e salvar o programa no seu perfil? Diga “sim” ou “corrigir dados”."
         self.question = (
             f"Vamos conferir? Você tem {a['age']} anos, pesa {number(a['weight'])} quilos "
             f"e mede {number(a['height'])} centímetros. Lesões ou limitações, {a['injuries']}. "
             f"Seu objetivo é {a['fitness_goal']}. Você pode treinar {days} por semana. "
             f"Experiência, {a['fitness_level']}. Restrições alimentares, {a['dietary_restrictions']}. "
-            "Posso gerar e salvar o programa no seu perfil ou quer corrigir alguma coisa?"
+            f"{prompt}"
         )
 
     def context(self):

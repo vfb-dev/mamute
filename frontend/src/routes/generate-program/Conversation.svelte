@@ -6,18 +6,18 @@
 	/**
 	 * @type {{
 	 *   transcript: { name: string, text: string }[], stage: string, count: number, total: number,
-	 *   active: boolean, chat: boolean, thinking: boolean, enabled: boolean,
+	 *   active: boolean, chat: boolean, thinking: boolean, enabled: boolean, choices: string[],
 	 *   send: (text: string) => Promise<boolean>
 	 * }}
 	 */
-	let { transcript, stage, count, total, active, chat, thinking, enabled, send } = $props();
+	let { transcript, stage, count, total, active, chat, thinking, enabled, send, choices } = $props();
 	let draft = $state('');
 	/** @type {HTMLDivElement | undefined} */
 	let log = $state();
 	/** @type {HTMLInputElement | undefined} */
 	let field = $state();
 	const suggestions = $derived(stage === 'convite' ? ['Vamos começar']
-		: stage === 'revisão' ? ['Gerar e salvar', 'Corrigir dados'] : []);
+		: stage === 'revisão' ? ['Gerar e salvar', 'Corrigir dados'] : choices);
 	const generating = $derived(stage === 'gerando');
 
 	$effect(() => {
