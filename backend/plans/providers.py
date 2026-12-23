@@ -119,47 +119,57 @@ async def openai_response(client, instructions, data, schema, limit):
     return response.output_parsed
 
 
+def gemini_options():
+    return types.HttpOptions(
+        api_version="v1beta", timeout=45_000,
+        retry_options=types.HttpRetryOptions(attempts=1),
+    )
+
+
+@asynccontextmanager
+async def text_service():
+    """Cliente compartilhado pelas entrevistas, sem abrir serviços de áudio no chat."""
+    if settings.AI_PROVIDER == "gemini":
+        async with genai.Client(
+            api_key=settings.GEMINI_API_KEY, http_options=gemini_options(),
+        ).aio as client:
+            yield partial(gemini_response, client)
+    elif settings.AI_PROVIDER == "openai":
+        async with AsyncOpenAI(api_key=settings.OPENAI_API_KEY, timeout=45, max_retries=1) as client:
+            yield partial(openai_response, client)
+    else:
+        raise ValueError("Provedor de IA inválido")
+
+
 @asynccontextmanager
 async def voice_services(interview):
-    if settings.AI_PROVIDER == "gemini":
-        key = settings.GEMINI_API_KEY
-        options = types.HttpOptions(
-            api_version="v1beta", timeout=45_000,
-            retry_options=types.HttpRetryOptions(attempts=1),
-        )
-        async with genai.Client(api_key=key, http_options=options).aio as client:
-            ask = partial(gemini_response, client)
+    async with text_service() as ask:
+        if settings.AI_PROVIDER == "gemini":
             stt = GeminiInterviewSTT(ask, interview)
             tts = GeminiTTSService(
-                api_key=key,
+                api_key=settings.GEMINI_API_KEY,
                 use_genai=True,
-                http_options=options,
+                http_options=gemini_options(),
                 settings=GeminiTTSService.Settings(
                     model=settings.GEMINI_TTS_MODEL, voice="Kore", language=Language.PT_BR,
                     prompt="Fale em português do Brasil, com sotaque brasileiro e tom acolhedor.",
                 ),
             )
-            yield stt, tts, ask
-        return
-
-    if settings.AI_PROVIDER != "openai":
-        raise ValueError("Provedor de IA inválido")
-
-    key = settings.OPENAI_API_KEY
-    stt = OpenAISTTService(
-        api_key=key,
-        settings=OpenAISTTService.Settings(
-            model="gpt-transcribe", language=Language.PT,
-            prompt="Entrevista em português do Brasil sobre treinos, peso, altura e alimentação.",
-        ),
-    )
-    tts = OpenAIRealtimeTTSService(
-        api_key=key,
-        settings=OpenAIRealtimeTTSService.Settings(
-            voice="marin",
-            instructions="Leia exatamente o texto em português do Brasil, com sotaque brasileiro, "
-                         "em tom natural e acolhedor. Leia os números por extenso.",
-        ),
-    )
-    async with AsyncOpenAI(api_key=key, timeout=45, max_retries=1) as client:
-        yield stt, tts, partial(openai_response, client)
+        else:
+            key = settings.OPENAI_API_KEY
+            stt = OpenAISTTService(
+                api_key=key,
+                settings=OpenAISTTService.Settings(
+                    model="gpt-transcribe", language=Language.PT,
+                    prompt="Entrevista em português do Brasil sobre treinos, peso, altura e alimentação.",
+                ),
+            )
+            tts = OpenAIRealtimeTTSService(
+                api_key=key,
+                settings=OpenAIRealtimeTTSService.Settings(
+                    voice="marin",
+                    instructions="Leia exatamente o texto em português do Brasil, com sotaque brasileiro, "
+                                 "em tom natural e acolhedor. Leia os números por extenso.",
+                ),
+            )
+        yield stt, tts, ask

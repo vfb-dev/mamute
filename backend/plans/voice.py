@@ -1,17 +1,20 @@
-"""Entrada HTTP e WebSocket da chamada, protegida pela sessão do Clerk."""
+"""Entrada HTTP e WebSocket das entrevistas, protegida pela sessão do Clerk."""
 
+import asyncio
 from functools import lru_cache
 
 import jwt
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.db import close_old_connections
-from fastapi import APIRouter, HTTPException, Request, WebSocket
+from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
 from users.models import UserProfile
 
 from .coach import run_call
+from .interview import Interview, MAX_MESSAGE_LENGTH
+from .providers import public_error, text_service
 from .serializers import PlanSerializer
 
 
@@ -63,11 +66,11 @@ def get_profile(connection):
 def check_available(profile):
     keys = {"gemini": settings.GEMINI_API_KEY, "openai": settings.OPENAI_API_KEY}
     if settings.AI_PROVIDER not in keys:
-        raise HTTPException(503, "O provedor de voz configurado não é compatível.")
+        raise HTTPException(503, "O provedor de IA configurado não é compatível.")
     if not keys[settings.AI_PROVIDER]:
-        raise HTTPException(503, "O serviço de voz ainda não foi configurado no Mamute.")
+        raise HTTPException(503, "O serviço de IA ainda não foi configurado no Mamute.")
     if profile.pk in active_calls:
-        raise HTTPException(409, "Você já tem uma chamada em andamento.")
+        raise HTTPException(409, "Você já tem uma entrevista em andamento.")
 
 
 @router.get("/status")
@@ -88,8 +91,58 @@ async def current_plan(request: Request):
     )
 
 
+async def run_chat(websocket, profile):
+    """Uma entrevista por conexão. O navegador envia somente o texto da resposta."""
+    interview = Interview.for_profile(profile)
+    async with text_service() as ask:
+        await websocket.send_json(interview.message())
+        while interview.stage != "encerrada":
+            try:
+                event = await asyncio.wait_for(websocket.receive(), timeout=600)
+            except TimeoutError:
+                await websocket.close(code=1000, reason="idle")
+                return
+            if event["type"] == "websocket.disconnect":
+                return
+            text = event.get("text")
+            if not text or not text.strip() or len(text) > MAX_MESSAGE_LENGTH:
+                await websocket.send_json({"type": "error", "error": "invalid_message"})
+                continue
+            text = text.strip()
+            await websocket.send_json({"type": "user", "text": text})
+            question = interview.question
+            try:
+                await interview.respond(ask, text)
+                plan_id = None
+                if interview.stage == "gerando":
+                    await websocket.send_json(interview.message())
+                    plan_id = await interview.generate(ask, profile)
+            except WebSocketDisconnect:
+                raise
+            except Exception as exc:
+                # Um erro temporário não deve apagar as respostas nem confirmar de novo.
+                if interview.stage == "gerando":
+                    interview.stage = "revisão"
+                    interview.question = question
+                await websocket.send_json({
+                    "type": "error", "error": public_error(exc), "stage": interview.stage,
+                })
+                continue
+            await websocket.send_json(interview.message(plan_id))
+    await websocket.close()
+
+
+@router.websocket("/chat")
+async def chat(websocket: WebSocket):
+    await serve_interview(websocket, run_chat)
+
+
 @router.websocket("/call")
 async def call(websocket: WebSocket):
+    await serve_interview(websocket, run_call)
+
+
+async def serve_interview(websocket, run):
     if websocket.headers.get("origin") not in settings.VOICE_ORIGINS:
         await websocket.close(code=1008)
         return
@@ -103,6 +156,8 @@ async def call(websocket: WebSocket):
     active_calls.add(profile.pk)
     try:
         await websocket.accept()
-        await run_call(websocket, profile)
+        await run(websocket, profile)
+    except WebSocketDisconnect:
+        pass
     finally:
         active_calls.discard(profile.pk)

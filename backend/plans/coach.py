@@ -23,7 +23,7 @@ from pipecat.serializers.protobuf import ProtobufFrameSerializer
 from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams, FastAPIWebsocketTransport
 from pipecat.workers.runner import WorkerRunner
 
-from .interview import EXTRACT, Interview, QUESTIONS, Turn
+from .interview import Interview, MAX_MESSAGE_LENGTH
 from .providers import public_error, voice_services
 
 
@@ -38,7 +38,7 @@ class CallRTVI(RTVIProcessor):
 
 
 class CallSerializer(ProtobufFrameSerializer):
-    """Recebe apenas áudio do microfone e a abertura da sessão RTVI."""
+    """Aceita áudio e respostas digitadas apenas na vez do participante."""
 
     listening = False
     ready = False
@@ -50,10 +50,17 @@ class CallSerializer(ProtobufFrameSerializer):
             if isinstance(frame, InputAudioRawFrame):
                 if self.listening and frame.sample_rate == 16000 and frame.num_channels == 1:
                     return [frame]
-            elif isinstance(frame, InputTransportMessageFrame) and not self.ready:
-                if isinstance(frame.message, dict) and frame.message.get("type") == "client-ready":
+            elif isinstance(frame, InputTransportMessageFrame) and isinstance(frame.message, dict):
+                kind = frame.message.get("type")
+                if not self.ready and kind == "client-ready":
                     self.ready = True
                     return [frame]
+                if self.ready and self.listening and kind == "send-text":
+                    body = frame.message.get("data")
+                    text = body.get("content") if isinstance(body, dict) else None
+                    if isinstance(text, str) and text.strip() and len(text) <= MAX_MESSAGE_LENGTH:
+                        # Construa o frame aqui. Nunca aceite resultados de IA vindos do cliente.
+                        return [TranscriptionFrame(text=text.strip(), user_id="", timestamp="")]
         return []
 
 
@@ -69,14 +76,7 @@ class Coach(FrameProcessor):
 
     async def speak(self, plan_id=None):
         self.speech_done.clear()
-        await self.rtvi.send_server_message({
-            "type": "coach",
-            "text": self.interview.question,
-            "stage": self.interview.stage,
-            "count": len(self.interview.answers),
-            "total": len(QUESTIONS),
-            "planId": plan_id,
-        })
+        await self.rtvi.send_server_message(self.interview.message(plan_id))
         await self.push_frame(TTSSpeakFrame(text=self.interview.question))
 
     async def process_frame(self, frame, direction):
@@ -94,12 +94,7 @@ class Coach(FrameProcessor):
         self.audio.listening = False
         await self.rtvi.send_server_message({"type": "user", "text": frame.text})
         try:
-            turn = frame.result
-            if not isinstance(turn, Turn):
-                # A transcrição da OpenAI chega sem os campos estruturados.
-                data = {**self.interview.context(), "fala": frame.text}
-                turn = await self.ask(EXTRACT, data, Turn, 650)
-            self.interview.advance(turn)
+            await self.interview.respond(self.ask, frame.text, frame.result)
             await self.speak()
             if self.interview.stage == "gerando":
                 plan_id = await self.interview.generate(self.ask, self.profile)
@@ -127,10 +122,7 @@ async def run_call(websocket, profile):
     vad = VADProcessor(vad_analyzer=SileroVADAnalyzer(
         params=VADParams(start_secs=0.13, stop_secs=0.8, min_volume=0),
     ))
-    name = profile.name.strip() if profile.name != profile.clerk_id else ""
-    if settings.AI_PROVIDER == "gemini" and not settings.GEMINI_USE_PROFILE_NAME:
-        name = ""
-    interview = Interview(name[:80])
+    interview = Interview.for_profile(profile)
     rtvi = CallRTVI()
     async with voice_services(interview) as (stt, tts, ask):
         coach = Coach(profile, interview, ask, rtvi, audio)

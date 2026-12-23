@@ -3,11 +3,14 @@
 from typing import Literal
 
 from asgiref.sync import sync_to_async
+from django.conf import settings
 from django.db import close_old_connections
 from pydantic import BaseModel, ConfigDict, Field
 
 from .serializers import PlanSerializer
 
+
+MAX_MESSAGE_LENGTH = 1000
 
 QUESTIONS = {
     "age": "Quantos anos você tem?",
@@ -97,6 +100,13 @@ def number(value):
 
 
 class Interview:
+    @classmethod
+    def for_profile(cls, profile):
+        name = profile.name.strip() if profile.name != profile.clerk_id else ""
+        if settings.AI_PROVIDER == "gemini" and not settings.GEMINI_USE_PROFILE_NAME:
+            name = ""
+        return cls(name[:80])
+
     def __init__(self, name):
         self.answers = {}
         self.stage = "convite"
@@ -105,6 +115,31 @@ class Interview:
             f"{greeting} Eu sou o Mamute, seu assistente de IA. Vou fazer algumas perguntas "
             "para montar seu treino semanal e sugerir refeições para o seu dia. Podemos começar?"
         )
+
+    def message(self, plan_id=None):
+        return {
+            "type": "coach",
+            "text": self.question,
+            "stage": self.stage,
+            "count": len(self.answers),
+            "total": len(QUESTIONS),
+            "planId": plan_id,
+        }
+
+    async def respond(self, ask, text, turn=None):
+        if not isinstance(turn, Turn):
+            # Os atalhos só valem na etapa correspondente, sem gastar uma requisição.
+            shortcut = {
+                ("convite", "vamos começar"): "iniciar",
+                ("revisão", "corrigir dados"): "corrigir",
+                ("revisão", "gerar e salvar"): "confirmar",
+            }.get((self.stage, text.strip().casefold()))
+            if shortcut:
+                turn = Turn(intent=shortcut, answers=Answers(**dict.fromkeys(QUESTIONS)))
+            else:
+                data = {**self.context(), "fala": text}
+                turn = await ask(EXTRACT, data, Turn, 1200)
+        self.advance(turn)
 
     def advance(self, turn):
         if self.stage in ("gerando", "encerrada"):

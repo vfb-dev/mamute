@@ -1,99 +1,134 @@
 <script>
 	import mamuteHero from '#lib/assets/mamute-hero.jpg';
 	import { primaryButtonStyles } from '#lib/primary-button.js';
-	import { AudioLines, Check, Mic, MicOff, Phone, PhoneOff, UserRound } from '@lucide/svelte';
-	import { onDestroy, onMount, tick } from 'svelte';
+	import { AudioLines, Check, MessageCircle, Mic, MicOff, Phone, PhoneOff, UserRound, X } from '@lucide/svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { useClerkContext } from 'svelte-clerk';
+	import Conversation from './Conversation.svelte';
 
 	const clerk = useClerkContext();
+	const quotaError = 'O limite de uso do serviço de IA foi atingido. Tente novamente mais tarde.';
 	let provider = $state('');
 	let unavailablePhoto = $state('');
-	let inCall = $state(false);
+	let active = $state(false);
+	let chat = $state(false);
+	let canUseMic = $state(false);
 	let connecting = $state(false);
 	let muted = $state(false);
 	let botSpeaking = $state(false);
 	let userSpeaking = $state(false);
+	let waitingForReply = $state(false);
 	let thinking = $state(false);
 	let saved = $state(false);
 	let error = $state('');
 	let stage = $state('');
-	let progress = $state('');
+	let count = $state(0);
+	let total = $state(0);
 	/** @type {{name: string, text: string}[]} */
 	let transcript = $state([]);
-	/** @type {HTMLDivElement | undefined} */
-	let log = $state();
 	/** @type {import('@pipecat-ai/client-js').PipecatClient | undefined} */
 	let client;
+	/** @type {WebSocket | undefined} */
+	let socket;
 	/** @type {AbortController | undefined} */
 	let session;
 
 	async function hangUp(message = '') {
 		session?.abort();
 		session = undefined;
+		socket?.close();
+		socket = undefined;
 		const previous = client;
 		client = undefined;
-		inCall = connecting = botSpeaking = userSpeaking = thinking = muted = false;
+		active = connecting = botSpeaking = userSpeaking = thinking = muted = waitingForReply = false;
 		error = message;
 		await previous?.disconnect().catch(() => {});
 	}
 
 	/** @param {AbortSignal} signal */
-	async function checkVoice(signal) {
+	async function checkService(signal) {
 		const response = await fetch('/api/voice/status', { signal, cache: 'no-store' });
 		const data = await response.json().catch(() => null);
 		if (signal.aborted) return false;
 		if (!response.ok || !data?.ready) {
-			error = data?.detail ?? 'O serviço de voz está indisponível. Tente novamente em instantes.';
+			error = data?.detail ?? 'O serviço de IA está indisponível. Tente novamente em instantes.';
 			return false;
 		}
 		provider = data.provider;
 		return true;
 	}
 
-	// Informe o provedor antes de pedir o microfone.
+	const preview = new AbortController();
 	onMount(() => {
-		const controller = new AbortController();
-		void checkVoice(controller.signal).catch(() => {
-			if (!controller.signal.aborted) error = 'Não foi possível consultar o serviço de voz.';
+		canUseMic = window.isSecureContext && typeof navigator.mediaDevices?.getUserMedia === 'function';
+		void checkService(preview.signal).catch(() => {
+			if (!preview.signal.aborted) error = 'Não foi possível consultar o serviço de IA.';
 		});
-		return () => controller.abort();
+		return () => preview.abort();
 	});
-
 	onDestroy(() => { void hangUp(); });
 
-	/** @param {{type: string, text: string, stage: string, count: number, total: number, planId?: number}} data */
-	async function receive(data) {
+	/** @param {{type: string, text: string, stage: string, count: number, total: number, planId?: number, error?: string}} data */
+	function receive(data) {
+		if (data.type === 'error') {
+			thinking = false;
+			stage = data.stage ?? stage;
+			waitingForReply = true;
+			error = data.error === 'quota_exceeded' ? quotaError : data.error === 'invalid_message'
+				? 'Digite uma mensagem de até 1.000 caracteres.'
+				: 'Não consegui processar sua resposta. Tente novamente.';
+			return;
+		}
 		if (data.type !== 'coach' && data.type !== 'user') return;
+		error = '';
+		connecting = false;
 		thinking = data.type === 'user';
 		if (data.type === 'coach') {
 			stage = data.stage;
-			progress = `${data.count} de ${data.total} dados`;
+			count = data.count;
+			total = data.total;
 			saved = Boolean(data.planId);
 		}
+		waitingForReply = chat && !thinking && stage !== 'gerando' && stage !== 'encerrada';
 		transcript.push({ name: thinking ? 'Você' : 'Mamute IA', text: data.text });
-		await tick();
-		if (log) log.scrollTop = log.scrollHeight;
+		if (chat && stage === 'encerrada') void hangUp();
 	}
 
-	async function startCall() {
-		if (inCall) return;
-		error = stage = progress = '';
+	/** @param {boolean} textOnly */
+	async function start(textOnly) {
+		if (active) return;
+		preview.abort();
+		chat = textOnly;
+		error = stage = '';
+		count = total = 0;
 		saved = false;
 		transcript = [];
-		if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-			error = 'Para usar o microfone, abra o Mamute em HTTPS ou no localhost em um navegador compatível.';
-			return;
-		}
-
-		inCall = connecting = true;
+		active = connecting = true;
 		session = new AbortController();
 		const { signal } = session;
 		const fail = (/** @type {string} */ message) => {
 			if (!signal.aborted) void hangUp(message);
 		};
 		try {
-			if (!await checkVoice(signal)) {
-				if (!signal.aborted) await hangUp(error);
+			if (!await checkService(signal)) {
+				fail(error);
+				return;
+			}
+			const url = new URL(chat ? '/api/voice/chat' : '/api/voice/call', location.href);
+			url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+			if (chat) {
+				socket = new WebSocket(url);
+				socket.onmessage = ({ data }) => {
+					if (signal.aborted) return;
+					try {
+						receive(JSON.parse(data));
+					} catch {
+						fail('Não consegui ler a resposta do Mamute. Inicie outro chat.');
+					}
+				};
+				socket.onclose = ({ reason }) => fail(reason === 'idle'
+					? 'O chat foi encerrado após 10 minutos sem atividade.'
+					: 'A conexão com o chat foi interrompida. Inicie outro chat.');
 				return;
 			}
 			const [{ PipecatClient, LogLevel }, { WebSocketTransport, WavMediaManager }] = await Promise.all([
@@ -101,29 +136,30 @@
 				import('@pipecat-ai/websocket-transport')
 			]);
 			if (signal.aborted) return;
-			const url = new URL('/api/voice/call', location.href);
-			url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
 			client = new PipecatClient({
 				transport: new WebSocketTransport({ mediaManager: new WavMediaManager(512, 16000) }),
 				enableMic: true,
 				enableCam: false,
 				callbacks: {
 					onBotReady: () => { if (!signal.aborted) connecting = false; },
-					onServerMessage: (data) => { if (!signal.aborted) void receive(data); },
-					onBotStartedSpeaking: () => { if (!signal.aborted) botSpeaking = true; },
+					onServerMessage: (data) => { if (!signal.aborted) receive(data); },
+					onBotStartedSpeaking: () => {
+						if (signal.aborted) return;
+						botSpeaking = true;
+						waitingForReply = false;
+					},
 					onBotStoppedSpeaking: () => {
 						if (signal.aborted) return;
 						botSpeaking = false;
+						waitingForReply = stage !== 'gerando' && stage !== 'encerrada';
 						if (stage === 'encerrada') void hangUp();
 					},
 					onVadUserStartedSpeaking: () => { if (!signal.aborted) userSpeaking = true; },
 					onVadUserStoppedSpeaking: () => { if (!signal.aborted) userSpeaking = false; },
-					onDeviceError: () => fail('Não consegui acessar o microfone. Confira a permissão do navegador e tente novamente.'),
+					onDeviceError: () => fail('Microfone indisponível. Libere o acesso no navegador ou use o chat.'),
 					onError: ({ data }) => {
 						const quota = data && typeof data === 'object' && 'error' in data && data.error === 'quota_exceeded';
-						fail(quota
-							? 'O limite de uso do serviço de IA foi atingido. Tente novamente mais tarde.'
-							: 'Ocorreu um erro na chamada. Tente novamente em instantes.');
+						fail(quota ? quotaError : 'Ocorreu um erro na chamada. Tente novamente em instantes.');
 					},
 					onDisconnected: () => fail(stage === 'encerrada' ? '' : 'A chamada foi interrompida. Você pode iniciar outra.')
 				}
@@ -131,7 +167,30 @@
 			client.setLogLevel(LogLevel.WARN);
 			await client.connect({ wsUrl: url.href });
 		} catch {
-			fail('Não foi possível conectar ao Mamute. Verifique sua conexão e o acesso ao microfone.');
+			fail(chat ? 'Não foi possível conectar ao chat. Tente novamente.'
+				: 'Não foi possível iniciar a chamada. Verifique o microfone ou use o chat.');
+		}
+	}
+
+	/** @param {string} text */
+	async function send(text) {
+		if (!session || !waitingForReply || userSpeaking || !text.trim()) return false;
+		const { signal } = session;
+		waitingForReply = false;
+		thinking = true;
+		error = '';
+		try {
+			if (chat && socket?.readyState === WebSocket.OPEN) socket.send(text);
+			else if (!chat && client) await client.sendText(text);
+			else throw new Error('Conexão encerrada');
+			return true;
+		} catch {
+			if (!signal.aborted) {
+				waitingForReply = true;
+				thinking = false;
+				error = 'Não foi possível enviar a mensagem. Tente novamente.';
+			}
+			return false;
 		}
 	}
 
@@ -141,14 +200,15 @@
 		if (muted) userSpeaking = false;
 	}
 
+	const compact = $derived(transcript.length > 0);
 	const participants = $derived([
 		{
 			name: 'Mamute IA',
 			description: 'Treino e nutrição',
 			photo: mamuteHero,
 			speaking: botSpeaking,
-			status: !inCall ? 'Aguardando' : connecting ? 'Conectando' : botSpeaking ? 'Falando' :
-				stage === 'gerando' ? 'Criando plano' : thinking ? 'Pensando' : 'Ouvindo'
+			status: !active ? 'Aguardando' : connecting ? 'Conectando' : botSpeaking ? 'Falando' :
+				stage === 'gerando' ? 'Criando plano' : thinking ? 'Pensando' : muted ? 'Aguardando texto' : 'Ouvindo'
 		},
 		{
 			name: 'Você',
@@ -170,7 +230,7 @@
 <main
 	class={[
 		'mx-auto flex min-h-[calc(100svh-7rem-1px)] w-full max-w-[clamp(41rem,100svh,48rem)]',
-		'flex-col items-center justify-center gap-[clamp(1.375rem,4svh,2rem)] text-center text-[#14291c]',
+		'flex-col items-center justify-center gap-5 sm:gap-6 text-center text-[#14291c]',
 		'[@media(min-height:42rem)]:pb-12'
 	]}
 >
@@ -179,83 +239,78 @@
 			Monte seu <span class="text-green-800">programa</span>
 		</h1>
 		<p class="mt-2.5 text-sm leading-relaxed text-balance text-[#43574a] sm:text-[0.9375rem]" aria-live="polite">
-			{#if inCall}
-				{connecting ? 'Conectando ao Mamute…' : stage === 'gerando' ? 'Montando seu programa…' : 'Responda em voz alta após cada pergunta.'}
+			{#if active && chat}
+				{connecting ? 'Conectando ao Mamute…' : 'Responda por texto, no seu ritmo.'}
+			{:else if active}
+				{connecting ? 'Conectando ao Mamute…' : stage === 'gerando' ? 'Montando seu programa…' : 'Responda por voz ou digite sua resposta após cada pergunta.'}
 			{:else}
-				Converse por voz com o Mamute para criar seu plano de treino e alimentação.
+				Converse com o Mamute por voz ou texto para montar seu treino e sua alimentação.
 			{/if}
 		</p>
 	</header>
 
-	<div class="grid w-full grid-cols-2 gap-3 sm:gap-5">
-		{#each participants as participant (participant.name)}
-			<section
-				class={[
-					'flex min-w-0 flex-col items-center rounded-xl border border-green-900/15 bg-white shadow-xs',
-					'px-2 py-7 sm:px-6 sm:py-[clamp(1.5rem,7svh-1rem,2.5rem)]'
-				]}
-			>
-				<div
+	{#if !chat || (!active && !transcript.length)}
+		<div class="grid w-full grid-cols-2 gap-3 sm:gap-5">
+			{#each participants as participant (participant.name)}
+				<section
 					class={[
-						'grid size-20 place-items-center overflow-hidden rounded-full bg-accent text-green-800 sm:size-[clamp(5rem,14svh,7rem)]',
-						'ring-2 ring-offset-[3px] motion-safe:transition-shadow',
-						participant.speaking ? 'ring-green-600 shadow-[0_0_0_10px_#dcfce7]' : 'ring-green-700/50'
+						'flex min-w-0 flex-col items-center rounded-xl border border-green-900/15 bg-white shadow-xs',
+						compact ? 'px-2 py-3' : 'px-2 py-7 sm:px-6 sm:py-[clamp(1.5rem,7svh-1rem,2.5rem)]'
 					]}
 				>
-					{#if participant.photo}
-						<img
-							class="size-full object-cover object-top"
-							src={participant.photo}
-							alt=""
-							width="112"
-							height="112"
-							onerror={() => (unavailablePhoto = participant.photo ?? '')}
-						/>
-					{:else}
-						<UserRound class="size-1/2" strokeWidth={1.5} aria-hidden="true" />
-					{/if}
-				</div>
+					<div
+						class={[
+							'grid place-items-center overflow-hidden rounded-full bg-accent text-green-800',
+							compact ? 'size-11 sm:size-14' : 'size-20 sm:size-[clamp(5rem,14svh,7rem)]',
+							'ring-2 ring-offset-[3px] motion-safe:transition-shadow',
+							participant.speaking ? 'ring-green-600 shadow-[0_0_0_10px_#dcfce7]' : 'ring-green-700/50'
+						]}
+					>
+						{#if participant.photo}
+							<img
+								class="size-full object-cover object-top"
+								src={participant.photo}
+								alt=""
+								width="112"
+								height="112"
+								onerror={() => (unavailablePhoto = participant.photo ?? '')}
+							/>
+						{:else}
+							<UserRound class="size-1/2" strokeWidth={1.5} aria-hidden="true" />
+						{/if}
+					</div>
 
-				<h2 class="mt-5 text-base font-bold tracking-tight sm:text-xl">{participant.name}</h2>
-				<p class="mt-1 max-w-full truncate text-xs text-[#43574a] sm:text-sm">{participant.description}</p>
-
-				<span
-					class={[
-						'mt-4 inline-flex min-h-6 items-center gap-1.5 rounded-full border px-2.5 text-[0.6875rem] font-medium sm:text-xs',
-						participant.speaking || participant.status === 'Pronto'
-							? 'border-green-800/15 bg-accent text-green-800'
-							: 'border-green-900/15 bg-[#f6faf7] text-[#526359]'
-					]}
-				>
-					{#if participant.speaking}
-						<AudioLines class="motion-safe:animate-pulse" size={14} aria-hidden="true" />
-					{:else}
-						<span class="size-1.5 rounded-full bg-current" aria-hidden="true"></span>
+					<h2 class={['font-bold tracking-tight', compact ? 'mt-2 text-sm' : 'mt-5 text-base sm:text-xl']}>{participant.name}</h2>
+					{#if !compact}
+						<p class="mt-1 max-w-full truncate text-xs text-[#43574a] sm:text-sm">{participant.description}</p>
 					{/if}
-					{participant.status}
-				</span>
-			</section>
-		{/each}
-	</div>
+
+					<span
+						class={[
+							'inline-flex min-h-6 items-center gap-1.5 rounded-full border px-2.5 text-[0.6875rem] font-medium sm:text-xs',
+							compact ? 'mt-1.5' : 'mt-4',
+							participant.speaking || participant.status === 'Pronto'
+								? 'border-green-800/15 bg-accent text-green-800'
+								: 'border-green-900/15 bg-[#f6faf7] text-[#526359]'
+						]}
+					>
+						{#if participant.speaking}
+							<AudioLines class="motion-safe:animate-pulse" size={14} aria-hidden="true" />
+						{:else}
+							<span class="size-1.5 rounded-full bg-current" aria-hidden="true"></span>
+						{/if}
+						{participant.status}
+					</span>
+				</section>
+			{/each}
+		</div>
+	{/if}
 
 	{#if transcript.length}
-		<section class="w-full rounded-xl border border-green-900/15 bg-white text-left shadow-xs">
-			<div class="flex items-center justify-between gap-2 border-b border-green-900/10 px-4 py-3 sm:px-5">
-				<h2 class="text-sm font-bold">Transcrição da chamada</h2>
-				<span class="text-xs font-medium text-green-800">
-					{stage === 'revisão' || stage === 'correção' ? 'Conferir dados' : progress}
-				</span>
-			</div>
-			<div bind:this={log} role="log" aria-label="Conversa"
-				class="max-h-52 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 text-sm leading-relaxed sm:px-5">
-				{#each transcript as line}
-					<div>
-						<p class="mb-0.5 text-xs font-semibold text-green-800">{line.name}</p>
-						<p class="break-words">{line.text}</p>
-					</div>
-				{/each}
-			</div>
-		</section>
+		<Conversation
+			{transcript} {stage} {count} {total} {active} {chat} {thinking} {send}
+			enabled={waitingForReply && !userSpeaking}
+		/>
 	{/if}
 
 	{#if error}
@@ -269,40 +324,50 @@
 		</div>
 	{/if}
 
-	<div class="flex flex-wrap items-center justify-center gap-3">
-		{#if inCall && !connecting}
-			<button type="button" onclick={toggleMic} aria-pressed={muted}
-				aria-label="Silenciar microfone" title={muted ? 'Ativar microfone' : 'Silenciar microfone'}
-				class="grid size-12 cursor-pointer place-items-center rounded-full border border-green-900/20 bg-white text-green-900 hover:bg-accent">
-				{#if muted}<MicOff size={19} />{:else}<Mic size={19} />{/if}
+	<div class="flex w-full flex-wrap items-center justify-center gap-3">
+		{#if active}
+			{#if !chat && !connecting}
+				<button type="button" onclick={toggleMic} aria-pressed={muted}
+					aria-label="Silenciar microfone" title={muted ? 'Ativar microfone' : 'Silenciar microfone'}
+					class="grid size-12 cursor-pointer place-items-center rounded-full border border-green-900/20 bg-white text-green-900 hover:bg-accent">
+					{#if muted}<MicOff size={19} />{:else}<Mic size={19} />{/if}
+				</button>
+			{/if}
+			<button type="button" onclick={() => hangUp()}
+				class={['inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full px-6 text-sm font-semibold',
+					chat ? 'border border-green-900/15 bg-white text-green-900 hover:bg-accent' : 'bg-red-700 text-white hover:bg-red-800']}>
+				{#if chat}<X size={17} aria-hidden="true" />{:else}<PhoneOff size={18} aria-hidden="true" />{/if}
+				{connecting ? 'Cancelar' : chat ? 'Encerrar chat' : 'Encerrar chamada'}
+			</button>
+		{:else}
+			{#if canUseMic}
+				<button type="button" onclick={() => start(false)}
+					class={['inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-full px-5 text-sm sm:px-7 sm:text-base', primaryButtonStyles]}>
+					<Phone size={18} aria-hidden="true" /> {transcript.length ? 'Nova chamada' : 'Iniciar chamada'}
+				</button>
+			{/if}
+			<button type="button" onclick={() => start(true)}
+				class={['inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-full px-5 text-sm sm:px-7 sm:text-base',
+					canUseMic ? 'border border-green-900/25 bg-white font-semibold text-green-900 hover:bg-accent' : primaryButtonStyles]}>
+				<MessageCircle size={18} aria-hidden="true" /> {transcript.length ? 'Novo chat' : 'Iniciar chat'}
 			</button>
 		{/if}
-		<button
-			type="button"
-			class={[
-				'inline-flex min-h-12 cursor-pointer items-center justify-center gap-2.5 rounded-full px-7 text-sm motion-safe:transition-colors sm:text-base',
-				'focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-ring',
-				inCall ? 'bg-red-700 font-[650] text-white hover:bg-red-800' : primaryButtonStyles
-			]}
-			onclick={() => inCall ? hangUp() : startCall()}
-		>
-			{#if inCall}
-				<PhoneOff size={18} aria-hidden="true" /> {connecting ? 'Cancelar' : 'Encerrar chamada'}
-			{:else}
-				<Phone size={18} aria-hidden="true" /> {transcript.length ? 'Nova chamada' : 'Iniciar chamada'}
-			{/if}
-		</button>
 	</div>
-	{#if !inCall}
-		<p class="max-w-md text-xs leading-relaxed text-[#43574a]">
-			{#if provider === 'gemini'}
-				O Google Gemini processa sua voz e suas respostas. No plano gratuito, teste só com dados fictícios.
-			{:else if provider === 'openai'}
-				A OpenAI processa sua voz e suas respostas durante a chamada.
-			{:else}
-				O serviço de IA processa sua voz e suas respostas durante a chamada.
+	{#if !active}
+		<div class="max-w-lg space-y-2 text-xs leading-relaxed text-[#43574a]">
+			{#if !canUseMic}
+				<p class="font-medium">O chat funciona sem microfone. Para usar a voz, abra o site em HTTPS ou localhost em um navegador compatível.</p>
 			{/if}
-			O Mamute salva apenas o programa que você autorizar.
-		</p>
+			<p>
+				{#if provider === 'gemini'}
+					O Google Gemini processa suas mensagens e o áudio das chamadas. No plano gratuito, teste só com dados fictícios.
+				{:else if provider === 'openai'}
+					A OpenAI processa suas mensagens e o áudio das chamadas.
+				{:else}
+					O serviço de IA processa suas mensagens e o áudio das chamadas.
+				{/if}
+				O Mamute salva apenas o programa que você autorizar.
+			</p>
+		</div>
 	{/if}
 </main>

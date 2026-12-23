@@ -111,16 +111,17 @@ class SessionTests(SimpleTestCase):
             verify_session(signed(), "https://other.test")
 
     async def test_websocket_rejects_invalid_origin_or_missing_session(self):
-        for origin in ("https://other.test", ORIGIN):
-            connection = socket(origin)
-            await connection.send_input({"type": "websocket.connect"})
-            self.assertEqual((await connection.receive_output())["type"], "websocket.close")
-            await connection.wait()
+        for path in ("call", "chat"):
+            for origin in ("https://other.test", ORIGIN):
+                connection = socket(origin, path)
+                await connection.send_input({"type": "websocket.connect"})
+                self.assertEqual((await connection.receive_output())["type"], "websocket.close")
+                await connection.wait()
 
 
-def socket(origin):
+def socket(origin, path="call"):
     return ApplicationCommunicator(application, {
-        "type": "websocket", "path": "/api/voice/call", "scheme": "ws",
+        "type": "websocket", "path": f"/api/voice/{path}", "scheme": "ws",
         "query_string": b"", "headers": [(b"origin", origin.encode())],
     })
 
@@ -252,6 +253,119 @@ class CallTests(TransactionTestCase):
             self.assertEqual(call.kwargs["config"].speech_config.language_code, "pt-BR")
             self.assertNotIn("Ana", call.kwargs["contents"][0].parts[0].text)
 
+    @override_settings(AI_PROVIDER="gemini", GEMINI_API_KEY="fake-key", GEMINI_USE_PROFILE_NAME=False)
+    @patch("plans.voice.verify_session", return_value="user_1")
+    def test_text_chat_reviews_corrects_and_saves_without_audio(self, _verify):
+        responses = [
+            gemini_result(turn("responder", **ALL).model_dump()),
+            gemini_result(turn("responder", weight=73).model_dump()),
+            gemini_result(PROGRAM.model_dump()),
+        ]
+        with (
+            patch.object(AsyncModels, "generate_content", side_effect=responses) as generate,
+            patch("plans.providers.GeminiTTSService") as tts,
+            patch("plans.providers.GeminiInterviewSTT") as stt,
+            TestClient(application).websocket_connect("/api/voice/chat", headers={"origin": ORIGIN}) as ws,
+        ):
+            def reply(text):
+                ws.send_text(text)
+                self.assertEqual(ws.receive_json(), {"type": "user", "text": text})
+                return ws.receive_json()
+
+            greeting = ws.receive_json()
+            self.assertEqual(greeting["stage"], "convite")
+            self.assertNotIn("Ana", greeting["text"])
+            self.assertEqual(reply("Vamos começar")["text"], QUESTIONS["age"])
+            self.assertEqual(reply("Meus dados")["stage"], "revisão")
+            self.assertEqual(reply("Corrigir dados")["stage"], "correção")
+            self.assertIn("73 quilos", reply("Peso 73 kg")["text"])
+            self.assertFalse(Plan.objects.exists())
+            self.assertEqual(reply("Gerar e salvar")["stage"], "gerando")
+            done = ws.receive_json()
+            self.assertEqual(done["stage"], "encerrada")
+            self.assertEqual(Plan.objects.get(user=self.profile).pk, done["planId"])
+            self.assertEqual(generate.await_count, 3)
+            for call in generate.await_args_list:
+                parts = call.kwargs["contents"][0].parts
+                self.assertEqual(len(parts), 1)
+                self.assertIsNone(parts[0].inline_data)
+            self.assertEqual(json.loads(parts[0].text)["weight"], 73)
+            tts.assert_not_called()
+            stt.assert_not_called()
+        self.assertNotIn(self.profile.pk, active_calls)
+
+    @patch("plans.voice.verify_session", return_value="user_1")
+    def test_chat_rejects_invalid_input_recovers_from_quota_and_releases_session(self, _verify):
+        with (
+            patch("openai.resources.responses.AsyncResponses.parse", side_effect=[
+                RuntimeError("429 RESOURCE_EXHAUSTED: private"),
+                SimpleNamespace(output_parsed=turn("encerrar")),
+            ]) as ask,
+            TestClient(application).websocket_connect("/api/voice/chat", headers={"origin": ORIGIN}) as ws,
+        ):
+            self.assertEqual(ws.receive_json()["stage"], "convite")
+            self.assertEqual(TestClient(application).get("/api/voice/status").status_code, 409)
+            for invalid in (" ", "a" * 1001):
+                ws.send_text(invalid)
+                self.assertEqual(ws.receive_json()["error"], "invalid_message")
+            ws.send_bytes(b"invalid")
+            self.assertEqual(ws.receive_json()["error"], "invalid_message")
+            ask.assert_not_called()
+            ws.send_text("Oi")
+            self.assertEqual(ws.receive_json()["type"], "user")
+            self.assertEqual(ws.receive_json(), {
+                "type": "error", "error": "quota_exceeded", "stage": "convite",
+            })
+            ws.send_text("Quero encerrar")
+            self.assertEqual(ws.receive_json()["type"], "user")
+            self.assertEqual(ws.receive_json()["stage"], "encerrada")
+        self.assertNotIn(self.profile.pk, active_calls)
+        self.assertFalse(Plan.objects.exists())
+
+    @override_settings(AI_PROVIDER="gemini", GEMINI_API_KEY="fake-key")
+    @patch("plans.voice.verify_session", return_value="user_1")
+    def test_chat_can_retry_generation_without_repeating_answers(self, _verify):
+        with (
+            patch.object(AsyncModels, "generate_content", side_effect=[
+                gemini_result(turn("responder", **ALL).model_dump()),
+                RuntimeError("429 RESOURCE_EXHAUSTED"),
+                gemini_result(PROGRAM.model_dump()),
+            ]) as ask,
+            TestClient(application).websocket_connect("/api/voice/chat", headers={"origin": ORIGIN}) as ws,
+        ):
+            self.assertEqual(ws.receive_json()["stage"], "convite")
+            for text, stage in (("Vamos começar", "perguntas"), ("Meus dados", "revisão"),
+                                ("Gerar e salvar", "gerando")):
+                ws.send_text(text)
+                self.assertEqual(ws.receive_json()["type"], "user")
+                self.assertEqual(ws.receive_json()["stage"], stage)
+            self.assertEqual(ws.receive_json(), {
+                "type": "error", "error": "quota_exceeded", "stage": "revisão",
+            })
+            self.assertFalse(Plan.objects.exists())
+            ws.send_text("Gerar e salvar")
+            self.assertEqual(ws.receive_json()["type"], "user")
+            self.assertEqual(ws.receive_json()["stage"], "gerando")
+            self.assertEqual(ws.receive_json()["planId"], Plan.objects.get().pk)
+            self.assertEqual(ask.await_count, 3)
+
+    @override_settings(AI_PROVIDER="gemini", GEMINI_API_KEY="fake-key")
+    async def test_gemini_voice_and_keyboard_share_the_same_interview(self):
+        responses = [
+            gemini_result({**turn("iniciar").model_dump(), "transcript": "Sim"}),
+            gemini_result(turn("responder", **ALL).model_dump()),
+            gemini_result({**turn("confirmar").model_dump(), "transcript": "Pode salvar"}),
+            gemini_result(PROGRAM.model_dump()),
+        ]
+        with (
+            patch.object(AsyncModels, "generate_content", side_effect=responses) as generate,
+            patch.object(AsyncModels, "generate_content_stream", side_effect=lambda **kwargs: gemini_audio()),
+        ):
+            await self.exercise_call(["Sim", "Meus dados", "Pode salvar"], typed_at=2)
+        content = generate.await_args_list[1].kwargs["contents"][0]
+        self.assertEqual(len(content.parts), 1)
+        self.assertEqual(json.loads(content.parts[0].text)["fala"], "Meus dados")
+
     async def test_voice_call(self):
         """WebSocket, pipeline Pipecat e banco reais, sem enviar áudio à OpenAI."""
         responses = [turn("iniciar"), turn("responder", **ALL), turn("confirmar"), PROGRAM]
@@ -266,7 +380,7 @@ class CallTests(TransactionTestCase):
         ):
             await self.exercise_call(utterances)
 
-    async def exercise_call(self, utterances):
+    async def exercise_call(self, utterances, typed_at=None):
         connection = socket(ORIGIN)
         with (
             patch("plans.voice.verify_session", return_value="user_1"),
@@ -299,7 +413,16 @@ class CallTests(TransactionTestCase):
                         else:
                             stages.append(data["stage"])
                     if event["type"] == "bot-stopped-speaking":
-                        if len(stages) <= 3:
+                        if len(stages) == typed_at:
+                            message = Frame()
+                            message.message.data = json.dumps({
+                                "label": "rtvi-ai", "type": "send-text", "id": "2",
+                                "data": {"content": utterances[typed_at - 1], "options": {}},
+                            })
+                            await connection.send_input({
+                                "type": "websocket.receive", "bytes": message.SerializeToString(),
+                            })
+                        elif len(stages) <= 3:
                             await send_speech(connection)
                         elif stages[-1] == "encerrada":
                             break
