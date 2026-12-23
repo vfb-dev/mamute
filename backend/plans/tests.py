@@ -12,6 +12,8 @@ from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TransactionTestCase, override_settings
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from google.genai import types
+from google.genai.models import AsyncModels
 from pydantic import ValidationError
 
 from backend.asgi import application
@@ -23,6 +25,7 @@ from users.models import UserProfile
 
 from .interview import Answers, Interview, Program, QUESTIONS, Turn, save_program
 from .models import Plan
+from .providers import GeminiInterviewSTT, gemini_response, public_error
 from .voice import active_calls, verify_session
 
 
@@ -139,7 +142,21 @@ async def send_speech(connection):
         await connection.send_input({"type": "websocket.receive", "bytes": frame.SerializeToString()})
 
 
-@override_settings(OPENAI_API_KEY="test-key", VOICE_ORIGINS=[ORIGIN])
+def gemini_result(payload):
+    return types.GenerateContentResponse(candidates=[types.Candidate(
+        finish_reason="STOP",
+        content=types.Content(parts=[types.Part.from_text(text=json.dumps(payload))]),
+    )])
+
+
+async def gemini_audio():
+    part = types.Part.from_bytes(data=b"\x00\x20" * 4800, mime_type="audio/L16;rate=24000")
+    yield types.GenerateContentResponse(candidates=[
+        types.Candidate(content=types.Content(parts=[part]), finish_reason="STOP")
+    ])
+
+
+@override_settings(AI_PROVIDER="openai", OPENAI_API_KEY="test-key", VOICE_ORIGINS=[ORIGIN])
 class CallTests(TransactionTestCase):
     def setUp(self):
         user = get_user_model().objects.create_user(username="user_1")
@@ -166,20 +183,94 @@ class CallTests(TransactionTestCase):
             await save_program(self.profile, PROGRAM, 2)
         self.assertFalse(await Plan.objects.aexists())
 
+    @override_settings(AI_PROVIDER="gemini", GEMINI_API_KEY="")
+    @patch("plans.voice.verify_session", return_value="user_1")
+    def test_gemini_requires_own_key(self, _verify):
+        client = TestClient(application)
+        # A chave da OpenAI está configurada, mas o Gemini não pode usar outro provedor.
+        self.assertEqual(client.get("/api/voice/status").status_code, 503)
+        with override_settings(GEMINI_API_KEY="fake", OPENAI_API_KEY=""):
+            self.assertEqual(client.get("/api/voice/status").json(),
+                             {"ready": True, "provider": "gemini"})
+        with override_settings(AI_PROVIDER="unknown"):
+            self.assertEqual(client.get("/api/voice/status").status_code, 503)
+
+    async def test_gemini_invalid_or_blocked_response(self):
+        with patch.object(AsyncModels, "generate_content") as generate:
+            client = SimpleNamespace(models=SimpleNamespace(generate_content=generate))
+            generate.return_value = gemini_result({"name": ""})
+            with self.assertRaises(ValidationError):
+                await gemini_response(client, "Teste", {}, Program, 100)
+            generate.return_value = types.GenerateContentResponse(candidates=[])
+            with self.assertRaises(ValueError):
+                await gemini_response(client, "Teste", {}, Program, 100)
+        self.assertFalse(await Plan.objects.aexists())
+
+    async def test_gemini_quota_error_is_safe(self):
+        async def quota(*args, **kwargs):
+            raise RuntimeError("429 RESOURCE_EXHAUSTED: informação privada")
+
+        stt = GeminiInterviewSTT(quota, Interview(""))
+        frames = [frame async for frame in stt.run_stt(b"test")]
+        self.assertEqual(frames[0].error, "quota_exceeded")
+        self.assertEqual(public_error("detalhes da API"), "voice_unavailable")
+
+    @override_settings(
+        AI_PROVIDER="gemini", GEMINI_API_KEY="fake-key", OPENAI_API_KEY="",
+        GEMINI_USE_PROFILE_NAME=False, GEMINI_MODEL="gemini-3.1-flash-lite",
+        GEMINI_TTS_MODEL="gemini-3.8-flash-lite-tts",
+    )
+    async def test_gemini_call(self):
+        utterances = ["Sim", "Meus dados", "Pode salvar"]
+        turns = [turn("iniciar"), turn("responder", **ALL), turn("confirmar")]
+        responses = [
+            gemini_result({**answer.model_dump(), "transcript": text})
+            for answer, text in zip(turns, utterances, strict=True)
+        ]
+        responses.append(gemini_result(PROGRAM.model_dump()))
+        with (
+            patch.object(AsyncModels, "generate_content", side_effect=responses) as generate,
+            patch.object(AsyncModels, "generate_content_stream",
+                         side_effect=lambda **kwargs: gemini_audio()) as speech,
+            patch("plans.providers.AsyncOpenAI") as openai,
+        ):
+            await self.exercise_call(utterances)
+            openai.assert_not_called()
+        self.assertEqual(generate.await_count, 4)
+        for call in generate.await_args_list[:3]:
+            self.assertEqual(call.kwargs["model"], "gemini-3.1-flash-lite")
+            parts = call.kwargs["contents"][0].parts
+            self.assertEqual(parts[1].inline_data.mime_type, "audio/wav")
+            self.assertTrue(parts[1].inline_data.data.startswith(b"RIFF"))
+            self.assertNotIn("Ana", parts[0].text)
+        plan_parts = generate.await_args.kwargs["contents"][0].parts
+        self.assertEqual(len(plan_parts), 1)
+        self.assertEqual(json.loads(plan_parts[0].text), ALL)
+        self.assertEqual(speech.await_count, 5)
+        for call in speech.await_args_list:
+            self.assertEqual(call.kwargs["model"], "gemini-3.8-flash-lite-tts")
+            self.assertEqual(call.kwargs["config"].speech_config.language_code, "pt-BR")
+            self.assertNotIn("Ana", call.kwargs["contents"][0].parts[0].text)
+
     async def test_voice_call(self):
         """WebSocket, pipeline Pipecat e banco reais, sem enviar áudio à OpenAI."""
-        connection = socket(ORIGIN)
         responses = [turn("iniciar"), turn("responder", **ALL), turn("confirmar"), PROGRAM]
         utterances = ["Sim", "Meus dados", "Pode salvar"]
         with (
-            patch("plans.voice.verify_session", return_value="user_1"),
-            patch("plans.coach.SileroVADAnalyzer.voice_confidence", lambda _, buf: float(any(buf))),
             patch.object(OpenAISTTService, "_transcribe",
                          side_effect=[SimpleNamespace(text=s) for s in utterances]),
             patch.object(OpenAIRealtimeTTSService, "_connect"),
             patch.object(OpenAIRealtimeTTSService, "run_tts", synthesize),
             patch("openai.resources.responses.AsyncResponses.parse",
                   side_effect=[SimpleNamespace(output_parsed=r) for r in responses]),
+        ):
+            await self.exercise_call(utterances)
+
+    async def exercise_call(self, utterances):
+        connection = socket(ORIGIN)
+        with (
+            patch("plans.voice.verify_session", return_value="user_1"),
+            patch("plans.coach.SileroVADAnalyzer.voice_confidence", lambda _, buf: float(any(buf))),
         ):
             await connection.send_input({"type": "websocket.connect"})
             self.assertEqual((await connection.receive_output())["type"], "websocket.accept")

@@ -61,7 +61,10 @@ def get_profile(connection):
 
 
 def check_available(profile):
-    if not settings.OPENAI_API_KEY:
+    keys = {"gemini": settings.GEMINI_API_KEY, "openai": settings.OPENAI_API_KEY}
+    if settings.AI_PROVIDER not in keys:
+        raise HTTPException(503, "O provedor de voz configurado não é compatível.")
+    if not keys[settings.AI_PROVIDER]:
         raise HTTPException(503, "O serviço de voz ainda não foi configurado no Mamute.")
     if profile.pk in active_calls:
         raise HTTPException(409, "Você já tem uma chamada em andamento.")
@@ -71,7 +74,9 @@ def check_available(profile):
 async def status(request: Request):
     profile = await get_profile(request)
     check_available(profile)
-    return JSONResponse({"ready": True}, headers={"Cache-Control": "no-store"})
+    return JSONResponse(
+        {"ready": True, "provider": settings.AI_PROVIDER}, headers={"Cache-Control": "no-store"}
+    )
 
 
 @router.get("/plan")

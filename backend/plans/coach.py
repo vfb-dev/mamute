@@ -4,11 +4,11 @@ import asyncio
 import logging
 
 from django.conf import settings
-from openai import AsyncOpenAI
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.frames.frames import (
     BotStoppedSpeakingFrame,
+    ErrorFrame,
     InputAudioRawFrame,
     InputTransportMessageFrame,
     TranscriptionFrame,
@@ -20,16 +20,21 @@ from pipecat.processors.audio.vad_processor import VADProcessor
 from pipecat.processors.frame_processor import FrameProcessor
 from pipecat.processors.frameworks.rtvi import RTVIObserverParams, RTVIProcessor
 from pipecat.serializers.protobuf import ProtobufFrameSerializer
-from pipecat.services.openai.stt import OpenAISTTService
-from pipecat.services.openai.tts import OpenAIRealtimeTTSService
-from pipecat.transcriptions.language import Language
 from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams, FastAPIWebsocketTransport
 from pipecat.workers.runner import WorkerRunner
 
-from .interview import Interview, QUESTIONS
+from .interview import EXTRACT, Interview, QUESTIONS, Turn
+from .providers import public_error, voice_services
 
 
 logger = logging.getLogger(__name__)
+
+
+class CallRTVI(RTVIProcessor):
+    async def process_frame(self, frame, direction):
+        if isinstance(frame, ErrorFrame):
+            frame.error = public_error(frame.error)
+        await super().process_frame(frame, direction)
 
 
 class CallSerializer(ProtobufFrameSerializer):
@@ -53,12 +58,11 @@ class CallSerializer(ProtobufFrameSerializer):
 
 
 class Coach(FrameProcessor):
-    def __init__(self, profile, client, rtvi, audio):
+    def __init__(self, profile, interview, ask, rtvi, audio):
         super().__init__()
         self.profile = profile
-        name = profile.name.strip() if profile.name != profile.clerk_id else ""
-        self.interview = Interview(name[:80])
-        self.client = client
+        self.interview = interview
+        self.ask = ask
         self.rtvi = rtvi
         self.audio = audio
         self.speech_done = asyncio.Event()
@@ -90,10 +94,15 @@ class Coach(FrameProcessor):
         self.audio.listening = False
         await self.rtvi.send_server_message({"type": "user", "text": frame.text})
         try:
-            await self.interview.reply(self.client, frame.text)
+            turn = frame.result
+            if not isinstance(turn, Turn):
+                # A transcrição da OpenAI chega sem os campos estruturados.
+                data = {**self.interview.context(), "fala": frame.text}
+                turn = await self.ask(EXTRACT, data, Turn, 650)
+            self.interview.advance(turn)
             await self.speak()
             if self.interview.stage == "gerando":
-                plan_id = await self.interview.generate(self.client, self.profile)
+                plan_id = await self.interview.generate(self.ask, self.profile)
                 # A geração pode acabar antes do aviso falado. Não encerre a
                 # chamada no meio do aviso nem corte a despedida.
                 await asyncio.wait_for(self.speech_done.wait(), timeout=30)
@@ -101,7 +110,7 @@ class Coach(FrameProcessor):
         except Exception as exc:
             # Nem os dados da entrevista nem a resposta do provedor devem ir para os logs.
             logger.error("Falha ao processar entrevista (%s)", type(exc).__name__)
-            await self.push_error("Não foi possível concluir a entrevista.")
+            await self.push_error(public_error(exc))
 
 
 async def run_call(websocket, profile):
@@ -118,25 +127,13 @@ async def run_call(websocket, profile):
     vad = VADProcessor(vad_analyzer=SileroVADAnalyzer(
         params=VADParams(start_secs=0.13, stop_secs=0.8, min_volume=0),
     ))
-    key = settings.OPENAI_API_KEY
-    stt = OpenAISTTService(
-        api_key=key,
-        settings=OpenAISTTService.Settings(
-            model="gpt-transcribe", language=Language.PT,
-            prompt="Entrevista em português do Brasil sobre treinos, peso, altura e alimentação.",
-        ),
-    )
-    tts = OpenAIRealtimeTTSService(
-        api_key=key,
-        settings=OpenAIRealtimeTTSService.Settings(
-            voice="marin",
-            instructions="Leia exatamente o texto em português do Brasil, com sotaque brasileiro, "
-                         "em tom natural e acolhedor. Leia os números por extenso.",
-        ),
-    )
-    rtvi = RTVIProcessor()
-    async with AsyncOpenAI(api_key=key, timeout=45, max_retries=1) as client:
-        coach = Coach(profile, client, rtvi, audio)
+    name = profile.name.strip() if profile.name != profile.clerk_id else ""
+    if settings.AI_PROVIDER == "gemini" and not settings.GEMINI_USE_PROFILE_NAME:
+        name = ""
+    interview = Interview(name[:80])
+    rtvi = CallRTVI()
+    async with voice_services(interview) as (stt, tts, ask):
+        coach = Coach(profile, interview, ask, rtvi, audio)
         worker = PipelineWorker(
             Pipeline([transport.input(), vad, stt, coach, tts, transport.output()]),
             rtvi_processor=rtvi,

@@ -1,10 +1,8 @@
 """Entrevista por voz. O estado e a decisão de salvar ficam no servidor."""
 
-import json
 from typing import Literal
 
 from asgiref.sync import sync_to_async
-from django.conf import settings
 from django.db import close_old_connections
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -94,20 +92,6 @@ repita medidas, lesões ou outros dados pessoais no título ou nas instruções.
 """
 
 
-async def structured_response(client, instructions, data, schema, limit):
-    response = await client.responses.parse(
-        model=settings.VOICE_MODEL,
-        instructions=instructions,
-        input=json.dumps(data, ensure_ascii=False),
-        text_format=schema,
-        max_output_tokens=limit,
-        store=False,
-    )
-    if response.output_parsed is None:
-        raise ValueError("Resposta ausente ou incompleta")
-    return response.output_parsed
-
-
 def number(value):
     return f"{value:g}".replace(".", ",")
 
@@ -163,16 +147,13 @@ class Interview:
             "Posso gerar e salvar o programa no seu perfil ou quer corrigir alguma coisa?"
         )
 
-    async def reply(self, client, text):
-        turn = await structured_response(client, EXTRACT, {
-            "etapa": self.stage, "pergunta": self.question, "fala": text,
-        }, Turn, 650)
-        self.advance(turn)
+    def context(self):
+        return {"etapa": self.stage, "pergunta": self.question}
 
-    async def generate(self, client, profile):
+    async def generate(self, ask, profile):
         if self.stage != "gerando":
             raise ValueError("Entrevista sem confirmação")
-        program = await structured_response(client, GENERATE, self.answers, Program, 4500)
+        program = await ask(GENERATE, self.answers, Program, 4500)
         plan_id = await save_program(profile, program, self.answers["workout_days"])
         self.stage = "encerrada"
         self.question = "Seu programa está pronto! Salvei tudo no seu perfil. Bom treino!"

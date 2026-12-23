@@ -2,10 +2,11 @@
 	import mamuteHero from '#lib/assets/mamute-hero.jpg';
 	import { primaryButtonStyles } from '#lib/primary-button.js';
 	import { AudioLines, Check, Mic, MicOff, Phone, PhoneOff, UserRound } from '@lucide/svelte';
-	import { onDestroy, tick } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { useClerkContext } from 'svelte-clerk';
 
 	const clerk = useClerkContext();
+	let provider = $state('');
 	let unavailablePhoto = $state('');
 	let inCall = $state(false);
 	let connecting = $state(false);
@@ -35,6 +36,28 @@
 		error = message;
 		await previous?.disconnect().catch(() => {});
 	}
+
+	/** @param {AbortSignal} signal */
+	async function checkVoice(signal) {
+		const response = await fetch('/api/voice/status', { signal, cache: 'no-store' });
+		const data = await response.json().catch(() => null);
+		if (signal.aborted) return false;
+		if (!response.ok || !data?.ready) {
+			error = data?.detail ?? 'O serviço de voz está indisponível. Tente novamente em instantes.';
+			return false;
+		}
+		provider = data.provider;
+		return true;
+	}
+
+	// Informe o provedor antes de pedir o microfone.
+	onMount(() => {
+		const controller = new AbortController();
+		void checkVoice(controller.signal).catch(() => {
+			if (!controller.signal.aborted) error = 'Não foi possível consultar o serviço de voz.';
+		});
+		return () => controller.abort();
+	});
 
 	onDestroy(() => { void hangUp(); });
 
@@ -69,10 +92,8 @@
 			if (!signal.aborted) void hangUp(message);
 		};
 		try {
-			const status = await fetch('/api/voice/status', { signal, cache: 'no-store' });
-			if (!status.ok) {
-				const detail = await status.json().catch(() => null);
-				fail(detail?.detail ?? 'O serviço de voz está indisponível. Tente novamente em instantes.');
+			if (!await checkVoice(signal)) {
+				if (!signal.aborted) await hangUp(error);
 				return;
 			}
 			const [{ PipecatClient, LogLevel }, { WebSocketTransport, WavMediaManager }] = await Promise.all([
@@ -98,7 +119,12 @@
 					onVadUserStartedSpeaking: () => { if (!signal.aborted) userSpeaking = true; },
 					onVadUserStoppedSpeaking: () => { if (!signal.aborted) userSpeaking = false; },
 					onDeviceError: () => fail('Não consegui acessar o microfone. Confira a permissão do navegador e tente novamente.'),
-					onError: () => fail('Ocorreu um erro na chamada. Tente novamente em instantes.'),
+					onError: ({ data }) => {
+						const quota = data && typeof data === 'object' && 'error' in data && data.error === 'quota_exceeded';
+						fail(quota
+							? 'O limite de uso do serviço de IA foi atingido. Tente novamente mais tarde.'
+							: 'Ocorreu um erro na chamada. Tente novamente em instantes.');
+					},
 					onDisconnected: () => fail(stage === 'encerrada' ? '' : 'A chamada foi interrompida. Você pode iniciar outra.')
 				}
 			});
@@ -267,9 +293,15 @@
 			{/if}
 		</button>
 	</div>
-	{#if !inCall && !transcript.length}
+	{#if !inCall}
 		<p class="max-w-md text-xs leading-relaxed text-[#43574a]">
-			Ao iniciar, você permite que a OpenAI processe sua voz e suas respostas.
+			{#if provider === 'gemini'}
+				O Google Gemini processa sua voz e suas respostas. No plano gratuito, teste só com dados fictícios.
+			{:else if provider === 'openai'}
+				A OpenAI processa sua voz e suas respostas durante a chamada.
+			{:else}
+				O serviço de IA processa sua voz e suas respostas durante a chamada.
+			{/if}
 			O Mamute salva apenas o programa que você autorizar.
 		</p>
 	{/if}

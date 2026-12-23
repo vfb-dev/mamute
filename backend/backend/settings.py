@@ -141,7 +141,12 @@ MAILERS = {
 
 # Voice interview
 CLERK_ISSUER = config('CLERK_ISSUER', default='').rstrip('/')
-OPENAI_API_KEY = config('OPENAI_API_KEY', default='')
+AI_PROVIDER = config('AI_PROVIDER', default='gemini').strip().lower()
+GEMINI_API_KEY = config('GEMINI_API_KEY', default='').strip()
+GEMINI_MODEL = config('GEMINI_MODEL', default='gemini-3.1-flash-lite')
+GEMINI_TTS_MODEL = config('GEMINI_TTS_MODEL', default='gemini-3.8-flash-lite-tts')
+GEMINI_USE_PROFILE_NAME = config('GEMINI_USE_PROFILE_NAME', default=False, cast=bool)
+OPENAI_API_KEY = config('OPENAI_API_KEY', default='').strip()
 VOICE_MODEL = config('VOICE_MODEL', default='gpt-5.4-mini')
 VOICE_ORIGINS = config(
     'VOICE_ORIGINS', default='http://localhost:5173,http://127.0.0.1:5173', cast=Csv(),
