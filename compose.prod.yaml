@@ -20,6 +20,7 @@ services:
       DB_HOST: db
       DEBUG: "true"
       ALLOWED_HOSTS: "${ALLOWED_HOSTS:-.localhost,127.0.0.1,[::1],backend},46.225.176.173"
+      VOICE_ORIGINS: "${VOICE_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173},${MAMUTE_PUBLIC_ORIGIN:-http://46.225.176.173:5173}"
     depends_on:
       db:
         condition: service_healthy
