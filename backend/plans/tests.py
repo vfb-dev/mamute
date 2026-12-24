@@ -1,6 +1,7 @@
 import asyncio
 import json
 import time
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -198,6 +199,55 @@ class CallTests(TransactionTestCase):
         self.assertIn("no-store", response.headers["Cache-Control"])
         with override_settings(OPENAI_API_KEY=""):
             self.assertEqual(client.get("/api/voice/status").status_code, 503)
+
+    @patch("plans.voice.verify_session", return_value="user_1")
+    def test_history_keeps_each_dated_workout_and_its_meals(self, _verify):
+        client = TestClient(application)
+        save = async_to_sync(save_program)
+        first = save(self.profile, PROGRAM, 1)
+        second = save(self.profile, PROGRAM, 1)
+        latest = save(self.profile, Program(
+            name="Novo programa",
+            exercises=[{"day": "Sábado", "routines": [
+                {"name": "Caminhada", "description": "Dez minutos."},
+            ]}],
+            meals=[{"name": "Lanche", "foods": ["Banana"]}],
+        ), 1)
+        # Mesmo com nomes ou horários iguais, cada programa tem seu próprio ID.
+        now = datetime(2026, 4, 13, 15, 30, tzinfo=UTC)
+        yesterday = now - timedelta(days=1)
+        Plan.objects.filter(pk=first).update(created_at=yesterday)
+        Plan.objects.filter(pk__in=[second, latest]).update(created_at=now)
+
+        with override_settings(OPENAI_API_KEY=""):
+            response = client.get("/api/voice/plans")
+            self.assertIn("private, no-store", response.headers["Cache-Control"])
+            history = response.json()
+            self.assertEqual([p["id"] for p in history["plans"]], [latest, second, first])
+            self.assertEqual(set(history["plans"][0]), {"id", "name", "created_at"})
+            self.assertEqual(datetime.fromisoformat(history["plans"][2]["created_at"]), yesterday)
+            self.assertEqual(history["current"]["id"], latest)
+            self.assertEqual(history["current"]["workout_plan"]["schedule"], ["Sábado"])
+            self.assertEqual(history["current"]["diet_plan"]["meals"][0]["foods"], ["Banana"])
+
+            saved = client.get("/api/voice/plan", params={"plan_id": first})
+            self.assertIn("private, no-store", saved.headers["Cache-Control"])
+            self.assertEqual(saved.json()["id"], first)
+            self.assertEqual(saved.json()["workout_plan"]["schedule"], ["Terça-feira"])
+            self.assertEqual(saved.json()["diet_plan"]["meals"][0]["foods"], ["Arroz", "Feijão"])
+            self.assertEqual(client.get("/api/voice/plan").json(), history["current"])
+
+    @patch("plans.voice.verify_session", return_value="user_1")
+    def test_history_excludes_other_users_and_disabled_plans(self, _verify):
+        client = TestClient(application)
+        user = get_user_model().objects.create_user(username="user_2")
+        other = UserProfile.objects.create(user=user, clerk_id="user_2", name="João")
+        private = async_to_sync(save_program)(other, PROGRAM, 1)
+        disabled = Plan.objects.create(user=self.profile, name="Desativado", is_active=False)
+        self.assertEqual(client.get("/api/voice/plans").json(), {"plans": [], "current": None})
+        for pk in (private, disabled.pk, disabled.pk + 1):
+            response = client.get("/api/voice/plan", params={"plan_id": pk})
+            self.assertEqual(response.status_code, 404)
 
     async def test_wrong_number_of_days_not_saved(self):
         with self.assertRaises(ValueError):

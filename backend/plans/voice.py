@@ -7,7 +7,7 @@ import jwt
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.db import close_old_connections
-from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
 from users.models import UserProfile
@@ -82,13 +82,35 @@ async def status(request: Request):
     )
 
 
-@router.get("/plan")
-async def current_plan(request: Request):
+def saved_plans(profile):
+    return profile.plans.filter(is_active=True).order_by("-created_at", "-pk")
+
+
+@router.get("/plans")
+async def plan_history(request: Request, response: Response):
+    """Carrega o programa mais recente e apenas os títulos e datas dos demais."""
     profile = await get_profile(request)
-    plan = await profile.plans.filter(is_active=True).order_by("-created_at").afirst()
-    return JSONResponse(
-        PlanSerializer(plan).data if plan else None, headers={"Cache-Control": "private, no-store"}
-    )
+    plans = saved_plans(profile)
+    history = [row async for row in plans.values("id", "name", "created_at")]
+    current = await plans.filter(pk=history[0]["id"]).afirst() if history else None
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"plans": history, "current": PlanSerializer(current).data if current else None}
+
+
+@router.get("/plan")
+async def current_plan(
+    request: Request, response: Response,
+    plan_id: int | None = Query(default=None, gt=0, le=2**63 - 1),
+):
+    profile = await get_profile(request)
+    plans = saved_plans(profile)
+    if plan_id is not None:
+        plans = plans.filter(pk=plan_id)
+    plan = await plans.afirst()
+    if plan_id is not None and plan is None:
+        raise HTTPException(404, "Programa não encontrado.")
+    response.headers["Cache-Control"] = "private, no-store"
+    return PlanSerializer(plan).data if plan else None
 
 
 async def run_chat(websocket, profile):
