@@ -455,20 +455,13 @@
 			{/if}
 		{/if}
 	</div>
-	{#if !active}
-		<div class="max-w-lg text-xs leading-relaxed text-[#43574a]">
-			<p>
-				{#if provider === 'gemini'}
-					Seu navegador lê as perguntas e transcreve a fala. Ele pode usar um serviço externo de voz.
-					O Gemini recebe apenas as respostas que você confirmar para gerar o programa.
-					No plano gratuito, teste só com dados fictícios.
-				{:else if provider === 'openai'}
-					A OpenAI processa suas mensagens e o áudio das chamadas.
-				{:else}
-					Você poderá conferir as respostas antes de gerar o programa.
-				{/if}
-				O Mamute salva apenas o programa que você autorizar.
-			</p>
-		</div>
+	{#if !active && provider !== 'gemini'}
+		<p class="max-w-lg text-xs leading-relaxed text-[#43574a]">
+			{#if provider === 'openai'}
+				A OpenAI processa suas mensagens e o áudio das chamadas.
+			{:else}
+				Você poderá conferir as respostas antes de gerar o programa.
+			{/if}
+		</p>
 	{/if}
 </main>

@@ -90,10 +90,10 @@
 		}
 	];
 
-	const galleryMetrics = [
+	const programMetrics = [
 		{ value: '500+', label: 'Programas' },
-		{ value: '3 min', label: 'Tempo de criação' },
-		{ value: '100%', label: 'Personalizados' }
+		{ value: '100%', label: 'Personalizados' },
+		{ value: '150+', label: 'Usuários ativos' }
 	];
 
 	const generateUrl = '/generate-program';
@@ -179,20 +179,13 @@
 
 				<!-- Os números abaixo são exemplos da referência visual. -->
 				<div class="mt-[clamp(1.25rem,2.4vw,2.25rem)]">
-					<p id="example-metrics-title" class="font-mono text-[0.6875rem] font-semibold tracking-wider text-[#43574a] uppercase">Dados ilustrativos</p>
-					<dl class="mt-2 grid max-w-70 grid-cols-3 font-mono" aria-labelledby="example-metrics-title">
-						<div class="flex flex-col-reverse gap-0.5">
-							<dt class="text-[0.625rem] tracking-wide text-[#43574a]">USUÁRIOS ATIVOS</dt>
-							<dd class="text-[clamp(1rem,1.5vw,1.25rem)] font-semibold text-green-800">500+</dd>
-						</div>
-						<div class="flex flex-col-reverse gap-0.5 border-l border-green-900/15 pl-2 sm:pl-4">
-							<dt class="text-[0.625rem] tracking-wide text-[#43574a]">GERAÇÃO</dt>
-							<dd class="text-[clamp(1rem,1.5vw,1.25rem)] font-semibold text-green-800">3 min</dd>
-						</div>
-						<div class="flex flex-col-reverse gap-0.5 border-l border-green-900/15 pl-2 sm:pl-4">
-							<dt class="text-[0.625rem] tracking-wide text-[#43574a]">PERSONALIZADO</dt>
-							<dd class="text-[clamp(1rem,1.5vw,1.25rem)] font-semibold text-green-800">100%</dd>
-						</div>
+					<dl class="flex divide-x divide-green-900/15 font-mono">
+						{#each programMetrics as { value, label } (label)}
+							<div class="flex flex-col-reverse justify-end gap-0.5 px-[clamp(0.5rem,2vw,1.25rem)] first:pl-0 last:pr-0">
+								<dt class="text-[0.625rem] tracking-wide text-[#43574a] uppercase">{label}</dt>
+								<dd class="text-[clamp(1rem,1.5vw,1.25rem)] font-semibold text-green-800">{value}</dd>
+							</div>
+						{/each}
 					</dl>
 				</div>
 
@@ -232,26 +225,6 @@
 						fetchpriority="high"
 					/>
 					<span class="pointer-events-none absolute top-0 left-1/2 h-1/5 border-l border-emerald-300/25" aria-hidden="true"></span>
-					<figcaption
-						class={[
-							'absolute inset-x-2.5 bottom-2.5',
-							'rounded-lg border border-green-900/15 bg-[#f8fff9] px-2.5 py-2 font-mono text-[0.6875rem] leading-snug text-[#43574a]'
-						]}
-					>
-						<p class="text-[0.625rem] font-semibold tracking-wider uppercase">Exemplo de treino</p>
-						<div class="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-							<p class={eyebrowStyles}><span class={statusDotStyles}></span> SISTEMA ATIVO</p>
-							<span>ID:78412.93</span>
-						</div>
-						<p class="mt-2 border-t border-green-900/15 pt-2 font-semibold text-[#14291c]">
-							<span class="text-green-800" aria-hidden="true">/</span> ANÁLISE DO TREINO CONCLUÍDA
-						</p>
-						<ol class="mt-1 grid gap-0.5">
-							<li class="flex gap-1.5"><span class="font-semibold text-green-800" aria-hidden="true">01</span> 30 min de treino de força (membros superiores)</li>
-							<li class="flex gap-1.5"><span class="font-semibold text-green-800" aria-hidden="true">02</span> 20 min de cardio (intensidade moderada)</li>
-							<li class="flex gap-1.5"><span class="font-semibold text-green-800" aria-hidden="true">03</span> 10 min de flexibilidade (recuperação)</li>
-						</ol>
-					</figcaption>
 				</figure>
 			</div>
 		</section>
@@ -268,12 +241,11 @@
 						Programas gerados <span class="whitespace-nowrap text-green-800">por IA</span>
 					</h2>
 					<p class="mx-auto mt-2 max-w-[47ch] text-xs leading-relaxed text-[#43574a] sm:text-sm">
-						Explore exemplos de planos de treino e alimentação para perfis fictícios ilustrados com fotos de banco de imagens.
+						Conheça programas de treino e alimentação pensados para diferentes objetivos, níveis de experiência e rotinas.
 					</p>
-					<p id="gallery-metrics-title" class="mt-3 font-mono text-[0.625rem] font-semibold tracking-wider text-[#43574a] uppercase">Dados ilustrativos</p>
-					<dl class="mx-auto mt-1.5 grid max-w-xs grid-cols-3 divide-x divide-green-900/15 font-mono" aria-labelledby="gallery-metrics-title">
-						{#each galleryMetrics as { value, label } (label)}
-							<div class="flex flex-col gap-0.5 px-1">
+					<dl class="mx-auto mt-3 grid max-w-sm grid-cols-[1fr_auto_1.35fr] divide-x divide-green-900/15 font-mono">
+						{#each programMetrics as { value, label } (label)}
+							<div class="flex flex-col gap-0.5 px-1 even:px-2 sm:even:px-5">
 								<dt class="order-last text-[0.625rem] tracking-wide text-[#43574a] uppercase">{label}</dt>
 								<dd class="text-base font-semibold text-green-800 sm:text-lg">{value}</dd>
 							</div>
