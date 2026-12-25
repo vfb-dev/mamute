@@ -4,6 +4,25 @@ import re
 import unicodedata
 
 
+def invitation(name=""):
+    greeting = f"Olá, {name}!" if name else "Olá!"
+    return (
+        f"{greeting} Eu sou Ayla. Vou fazer algumas perguntas "
+        "para montar seu treino semanal e sugerir refeições para o seu dia. Podemos começar?"
+    )
+
+
+QUESTIONS = {
+    "age": "Quantos anos você tem?",
+    "weight": "Qual é o seu peso em quilos?",
+    "height": "Quanto você mede? Pode falar em metros ou centímetros.",
+    "injuries": "Tem alguma lesão, dor ou limitação que eu deva levar em conta?",
+    "fitness_goal": "Qual é seu principal objetivo com o treino?",
+    "workout_days": "Quantos dias por semana você consegue treinar?",
+    "fitness_level": "Como você descreveria sua experiência com treinos?",
+    "dietary_restrictions": "Tem alergias, restrições alimentares ou alimentos que prefere evitar?",
+}
+
 LABELS = {
     "age": "Idade",
     "weight": "Peso",

@@ -6,6 +6,7 @@
 	import { useClerkContext } from 'svelte-clerk';
 	import Conversation from './Conversation.svelte';
 	import { canSpeak, listen, loadAylaVoice, recognitionAPI, speak } from './browser-voice.js';
+	import { openAudio, playKokoro } from './kokoro.js';
 
 	const clerk = useClerkContext();
 	const quotaError = 'O limite de uso do serviço de IA foi atingido. Tente novamente mais tarde.';
@@ -21,8 +22,13 @@
 	let choices = $state([]);
 	/** @type {AbortController | undefined} */
 	let speech;
-	/** @type {SpeechSynthesisVoice | undefined} */
-	let aylaVoice;
+	/** @type {ReturnType<typeof loadAylaVoice> | undefined} */
+	let fallbackVoice;
+	/** @type {AudioContext | undefined} */
+	let output;
+	/** @type {ReturnType<typeof playKokoro> | undefined} */
+	let playback;
+	let preparingVoice = $state(false);
 	let showVoiceHint = $state(false);
 	let connecting = $state(false);
 	let muted = $state(false);
@@ -47,7 +53,8 @@
 	function stopVoice() {
 		speech?.abort();
 		speech = undefined;
-		botSpeaking = userSpeaking = false;
+		playback = undefined;
+		preparingVoice = botSpeaking = userSpeaking = false;
 	}
 
 	async function listenForReply() {
@@ -70,15 +77,30 @@
 		}
 	}
 
-	/** @param {string} text */
-	async function readQuestion(text) {
+	/**
+	 * @param {string} text
+	 * @param {number} [rate]
+	 */
+	async function readQuestion(text, rate) {
 		stopVoice();
+		if (!session) return;
 		speech = new AbortController();
 		const { signal } = speech;
-		botSpeaking = Boolean(aylaVoice);
-		const spoken = aylaVoice && await speak(text, signal, aylaVoice).catch(() => false);
+		botSpeaking = preparingVoice = true;
+		let spoken = false;
+		if (rate && output) {
+			playback = playKokoro(output, rate, signal);
+			spoken = await playback.done;
+		}
+		if (!spoken && !signal.aborted && session) {
+			fallbackVoice ??= loadAylaVoice(session.signal).catch(() => undefined);
+			const voice = await fallbackVoice;
+			if (signal.aborted) return;
+			preparingVoice = false;
+			if (voice) spoken = await speak(text, signal, voice).catch(() => false);
+		}
 		if (signal.aborted) return;
-		botSpeaking = false;
+		preparingVoice = botSpeaking = false;
 		if (stage === 'encerrada') {
 			await hangUp();
 			return;
@@ -89,7 +111,8 @@
 
 	async function hangUp(message = '') {
 		stopVoice();
-		aylaVoice = undefined;
+		void output?.close().catch(() => {});
+		output = fallbackVoice = undefined;
 		voiceNotice = '';
 		session?.abort();
 		session = undefined;
@@ -116,7 +139,7 @@
 		voiceHint = '';
 		if (provider === 'gemini') {
 			micAvailable = Boolean(recognitionAPI());
-			voiceHint = !micAvailable && !canSpeak()
+			voiceHint = !micAvailable && !window.AudioContext && !canSpeak()
 				? 'Este navegador não oferece voz. Você pode responder pelo chat.' : '';
 		} else if (!window.isSecureContext || typeof navigator.mediaDevices?.getUserMedia !== 'function') {
 			voiceHint = 'Para usar o microfone, abra esta página via HTTPS em um navegador compatível ou use o chat.';
@@ -133,7 +156,7 @@
 	});
 	onDestroy(() => { void hangUp(); });
 
-	/** @param {{type: string, text: string, stage: string, count: number, total: number, planId?: number, error?: string, choices?: string[]}} data */
+	/** @param {{type: string, text: string, stage: string, count: number, total: number, planId?: number, error?: string, choices?: string[], audioRate?: number}} data */
 	function receive(data) {
 		if (data.type === 'error') {
 			if (browserVoice) {
@@ -161,7 +184,7 @@
 		}
 		waitingForReply = (chat || browserVoice) && !thinking && stage !== 'gerando' && stage !== 'encerrada';
 		transcript.push({ name: thinking ? 'Você' : 'Ayla', text: data.text });
-		if (browserVoice && data.type === 'coach') void readQuestion(data.text);
+		if (browserVoice && data.type === 'coach') void readQuestion(data.text, data.audioRate);
 		if (chat && stage === 'encerrada') void hangUp();
 	}
 
@@ -175,6 +198,7 @@
 		showVoiceHint = false;
 		preview.abort();
 		chat = textOnly;
+		if (!chat && provider !== 'openai') output = openAudio();
 		error = stage = '';
 		count = total = 0;
 		saved = false;
@@ -194,14 +218,15 @@
 			const url = new URL(chat ? '/api/voice/chat' : '/api/voice/call', location.href);
 			url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
 			if (chat || browserVoice) {
-				if (browserVoice) {
-					const voice = await loadAylaVoice(signal);
-					if (signal.aborted) return;
-					aylaVoice = voice;
-					if (!voice && !micAvailable) {
+				if (browserVoice && output?.state === 'running') {
+					url.searchParams.set('audio', 'kokoro');
+				} else if (browserVoice && !micAvailable) {
+					fallbackVoice = loadAylaVoice(signal);
+					if (!await fallbackVoice) {
 						fail('A voz da Ayla e o microfone estão indisponíveis neste navegador. Use o chat.');
 						return;
 					}
+					if (signal.aborted) return;
 				}
 				if (browserVoice && !micAvailable) {
 					muted = true;
@@ -210,10 +235,18 @@
 						: 'Abra esta página via HTTPS para usar o microfone. Você pode responder pelo teclado.';
 				}
 				socket = new WebSocket(url);
+				socket.binaryType = 'arraybuffer';
 				socket.onmessage = ({ data }) => {
 					if (signal.aborted) return;
+					if (data instanceof ArrayBuffer) {
+						preparingVoice = false;
+						playback?.push(data);
+						return;
+					}
 					try {
-						receive(JSON.parse(data));
+						const message = JSON.parse(data);
+						if (message.type === 'audio-end') playback?.end(message.ok);
+						else receive(message);
 					} catch {
 						fail('Não consegui ler a resposta da Ayla. Inicie outra conversa.');
 					}
@@ -309,8 +342,8 @@
 			name: 'Ayla',
 			description: 'Treino e nutrição',
 			photo: coachAvatar,
-			speaking: botSpeaking,
-			status: !active ? 'Aguardando' : connecting ? 'Conectando' : botSpeaking ? 'Falando' :
+			speaking: botSpeaking && !preparingVoice,
+			status: !active ? 'Aguardando' : connecting ? 'Conectando' : preparingVoice ? 'Preparando voz' : botSpeaking ? 'Falando' :
 				stage === 'gerando' ? 'Criando plano' : thinking ? 'Pensando' : muted ? 'Aguardando texto' : 'Ouvindo'
 		},
 		{

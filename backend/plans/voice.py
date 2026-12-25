@@ -1,6 +1,8 @@
 """Entrada HTTP e WebSocket das entrevistas, protegida pela sessão do Clerk."""
 
 import asyncio
+import logging
+from contextlib import asynccontextmanager, suppress
 from functools import lru_cache
 
 import jwt
@@ -12,6 +14,7 @@ from fastapi.responses import JSONResponse
 
 from users.models import UserProfile
 
+from . import kokoro
 from .coach import run_call
 from .interview import Interview, MAX_MESSAGE_LENGTH
 from .providers import public_error, text_service
@@ -20,6 +23,7 @@ from .serializers import PlanSerializer
 
 router = APIRouter(prefix="/api/voice")
 active_calls = set()
+logger = logging.getLogger(__name__)
 
 
 @lru_cache(maxsize=1)
@@ -113,11 +117,56 @@ async def current_plan(
     return PlanSerializer(plan).data if plan else None
 
 
-async def run_chat(websocket, profile):
+async def stream_speech(websocket, text):
+    """PCM mono de 16 bits. O navegador só abre o microfone após o último trecho."""
+    try:
+        async for pcm in kokoro.chunks(text):
+            await websocket.send_bytes(pcm)
+    except WebSocketDisconnect:
+        raise
+    except Exception as exc:
+        logger.warning("Falha na voz local (%s)", type(exc).__name__)
+        await websocket.send_json({"type": "audio-end", "ok": False})
+        return
+    await websocket.send_json({"type": "audio-end", "ok": True})
+
+
+@asynccontextmanager
+async def interview_messages(websocket, audio):
+    """A transcrição chega de imediato e uma resposta digitada interrompe a fala."""
+    pending = None
+
+    async def stop():
+        nonlocal pending
+        if pending is None:
+            return
+        pending.cancel()
+        with suppress(asyncio.CancelledError, WebSocketDisconnect):
+            await pending
+        pending = None
+
+    async def send(message):
+        nonlocal pending
+        await stop()
+        if not audio or message["type"] != "coach":
+            await websocket.send_json(message)
+            return
+        await websocket.send_json(message | {"audioRate": kokoro.RATE})
+        pending = asyncio.create_task(stream_speech(websocket, message["text"]))
+        if message["stage"] == "encerrada":
+            await pending
+
+    try:
+        yield send
+    finally:
+        await stop()
+
+
+async def run_chat(websocket, profile, *, audio=False):
     """Uma entrevista por conexão. O navegador envia somente o texto da resposta."""
     interview = Interview.for_profile(profile)
-    async with text_service() as ask:
-        await websocket.send_json(interview.message())
+    async with text_service() as ask, interview_messages(websocket, audio) as send:
+        await send(interview.message())
         while interview.stage != "encerrada":
             try:
                 event = await asyncio.wait_for(websocket.receive(), timeout=600)
@@ -128,16 +177,16 @@ async def run_chat(websocket, profile):
                 return
             text = event.get("text")
             if not text or not text.strip() or len(text) > MAX_MESSAGE_LENGTH:
-                await websocket.send_json({"type": "error", "error": "invalid_message"})
+                await send({"type": "error", "error": "invalid_message"})
                 continue
             text = text.strip()
-            await websocket.send_json({"type": "user", "text": text})
+            await send({"type": "user", "text": text})
             question = interview.question
             try:
                 await interview.respond(ask, text)
                 plan_id = None
                 if interview.stage == "gerando":
-                    await websocket.send_json(interview.message())
+                    await send(interview.message())
                     plan_id = await interview.generate(ask, profile)
             except WebSocketDisconnect:
                 raise
@@ -146,11 +195,11 @@ async def run_chat(websocket, profile):
                 if interview.stage == "gerando":
                     interview.stage = "revisão"
                     interview.question = question
-                await websocket.send_json({
+                await send({
                     "type": "error", "error": public_error(exc), "stage": interview.stage,
                 })
                 continue
-            await websocket.send_json(interview.message(plan_id))
+            await send(interview.message(plan_id))
     await websocket.close()
 
 
@@ -161,8 +210,13 @@ async def chat(websocket: WebSocket):
 
 @router.websocket("/call")
 async def call(websocket: WebSocket):
-    # No modo Gemini, o navegador lê as perguntas e envia apenas a transcrição.
-    await serve_interview(websocket, run_chat if settings.AI_PROVIDER == "gemini" else run_call)
+    await serve_interview(websocket, guided_call if settings.AI_PROVIDER == "gemini" else run_call)
+
+
+async def guided_call(websocket, profile):
+    # Clientes sem Web Audio continuam recebendo apenas as mensagens JSON.
+    audio = websocket.query_params.get("audio") == "kokoro" and kokoro.available()
+    await run_chat(websocket, profile, audio=audio)
 
 
 async def serve_interview(websocket, run):

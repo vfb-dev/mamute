@@ -7,4 +7,7 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev
 
 ENV PATH="/app/.venv/bin:$PATH"
+COPY prepare_kokoro.py ./
+COPY plans/guided.py plans/kokoro.py ./plans/
+RUN python prepare_kokoro.py
 COPY . .

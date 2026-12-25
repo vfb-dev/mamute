@@ -7,22 +7,11 @@ from django.conf import settings
 from django.db import close_old_connections
 from pydantic import BaseModel, ConfigDict, Field
 
-from .guided import EXAMPLES, LABELS, answer_value, correction, normalize
+from .guided import EXAMPLES, LABELS, QUESTIONS, answer_value, correction, invitation, normalize
 from .serializers import PlanSerializer
 
 
 MAX_MESSAGE_LENGTH = 1000
-
-QUESTIONS = {
-    "age": "Quantos anos você tem?",
-    "weight": "Qual é o seu peso em quilos?",
-    "height": "Quanto você mede? Pode falar em metros ou centímetros.",
-    "injuries": "Tem alguma lesão, dor ou limitação que eu deva levar em conta?",
-    "fitness_goal": "Qual é seu principal objetivo com o treino?",
-    "workout_days": "Quantos dias por semana você consegue treinar?",
-    "fitness_level": "Como você descreveria sua experiência com treinos?",
-    "dietary_restrictions": "Tem alergias, restrições alimentares ou alimentos que prefere evitar?",
-}
 
 
 class Answers(BaseModel):
@@ -112,11 +101,7 @@ class Interview:
         self.answers = {}
         self.editing = None
         self.stage = "convite"
-        greeting = f"Olá, {name}!" if name else "Olá!"
-        self.question = (
-            f"{greeting} Eu sou Ayla. Vou fazer algumas perguntas "
-            "para montar seu treino semanal e sugerir refeições para o seu dia. Podemos começar?"
-        )
+        self.question = invitation(name)
 
     def message(self, plan_id=None):
         return {

@@ -2,6 +2,8 @@ import asyncio
 import json
 import time
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -24,6 +26,7 @@ from pipecat.services.openai.stt import OpenAISTTService
 from pipecat.services.openai.tts import OpenAIRealtimeTTSService
 from users.models import UserProfile
 
+from . import kokoro
 from .interview import Answers, Interview, Program, QUESTIONS, Turn, save_program
 from .models import Plan
 from .providers import gemini_response, public_error
@@ -49,6 +52,32 @@ def turn(intent, **answers):
     data = dict.fromkeys(QUESTIONS)
     data.update(answers)
     return Turn(intent=intent, answers=Answers(**data))
+
+
+class KokoroTests(SimpleTestCase):
+    @override_settings(KOKORO_SPEED=1.0)
+    async def test_fixed_prompt_uses_prepared_audio_only_at_matching_speed(self):
+        text = QUESTIONS["age"]
+        with (
+            TemporaryDirectory() as directory,
+            patch.object(kokoro, "DIRECTORY", Path(directory)),
+            patch.object(kokoro, "synthesize", return_value=iter([b"novo"])) as synthesize,
+        ):
+            kokoro.prompt_path(text, 1.0).write_bytes(b"pronto")
+            self.assertEqual([part async for part in kokoro.chunks(text)], [b"pronto"])
+            synthesize.assert_not_called()
+            with override_settings(KOKORO_SPEED=0.95):
+                self.assertEqual([part async for part in kokoro.chunks(text)], [b"novo"])
+                synthesize.assert_called_once_with(text, 0.95)
+
+    async def test_personalized_speech_never_uses_files(self):
+        with (
+            patch.object(kokoro, "prompt_path") as path,
+            patch.object(kokoro, "synthesize", return_value=iter([b"um", b"dois"])),
+        ):
+            parts = [part async for part in kokoro.chunks(Interview("Ana").question)]
+            self.assertEqual(parts, [b"um", b"dois"])
+            path.assert_not_called()
 
 
 class InterviewTests(SimpleTestCase):
@@ -392,7 +421,101 @@ class CallTests(TransactionTestCase):
             self.assertEqual(ws.receive_json()["planId"], Plan.objects.get().pk)
             self.assertEqual(ask.await_count, 2)
 
+    @override_settings(AI_PROVIDER="gemini", GEMINI_API_KEY="test-key")
+    @patch("plans.voice.verify_session", return_value="user_1")
+    @patch("plans.kokoro.available", return_value=True)
+    def test_kokoro_only_reads_coach_messages_and_finishes_before_close(self, _available, _verify):
+        spoken = []
+
+        async def chunks(text):
+            spoken.append(text)
+            yield b"primeiro"
+            yield b"segundo"
+
+        with (
+            patch("plans.kokoro.chunks", chunks),
+            TestClient(application).websocket_connect(
+                "/api/voice/call?audio=kokoro", headers={"origin": ORIGIN},
+            ) as ws,
+        ):
+            for stage in ("convite", "encerrada"):
+                message = ws.receive_json()
+                self.assertEqual(message["stage"], stage)
+                self.assertEqual(message["audioRate"], 24000)
+                self.assertEqual(ws.receive_bytes(), b"primeiro")
+                self.assertEqual(ws.receive_bytes(), b"segundo")
+                self.assertEqual(ws.receive_json(), {"type": "audio-end", "ok": True})
+                self.assertEqual(spoken[-1], message["text"])
+                if stage == "convite":
+                    ws.send_text("Encerrar")
+                    self.assertEqual(ws.receive_json()["type"], "user")
+            self.assertEqual(ws.receive()["type"], "websocket.close")
+        self.assertEqual(len(spoken), 2)
+
+    @override_settings(AI_PROVIDER="gemini", GEMINI_API_KEY="test-key")
+    @patch("plans.voice.verify_session", return_value="user_1")
+    @patch("plans.kokoro.available", return_value=True)
+    def test_kokoro_interruption_and_private_failure(self, _available, _verify):
+        cancelled = []
+
+        async def chunks(text):
+            if text == QUESTIONS["age"]:
+                raise ValueError("informação privada")
+            try:
+                yield b"inicio"
+                await asyncio.Event().wait()
+            finally:
+                cancelled.append(text)
+
+        with (
+            patch("plans.kokoro.chunks", chunks),
+            TestClient(application).websocket_connect(
+                "/api/voice/call?audio=kokoro", headers={"origin": ORIGIN},
+            ) as ws,
+        ):
+            greeting = ws.receive_json()["text"]
+            self.assertEqual(ws.receive_bytes(), b"inicio")
+            with self.assertLogs("plans.voice", level="WARNING") as logs:
+                self.assertEqual(reply(ws, "Sim")["text"], QUESTIONS["age"])
+                self.assertEqual(ws.receive_json(), {"type": "audio-end", "ok": False})
+            self.assertNotIn("informação privada", str(logs.output))
+            self.assertEqual(cancelled, [greeting])
+            self.assertEqual(reply(ws, "31")["text"], QUESTIONS["weight"])
+
+    @override_settings(AI_PROVIDER="gemini", GEMINI_API_KEY="test-key")
+    @patch("plans.voice.verify_session", return_value="user_1")
+    def test_chat_and_calls_without_model_remain_text_only(self, _verify):
+        for path, available in (("chat", True), ("call", False)):
+            with (
+                patch("plans.kokoro.available", return_value=available),
+                patch("plans.kokoro.chunks") as chunks,
+                TestClient(application).websocket_connect(
+                    f"/api/voice/{path}?audio=kokoro", headers={"origin": ORIGIN},
+                ) as ws,
+            ):
+                self.assertNotIn("audioRate", ws.receive_json())
+                self.assertEqual(reply(ws, "Encerrar")["stage"], "encerrada")
+                chunks.assert_not_called()
+
+    @patch("plans.kokoro.available", return_value=True)
+    async def test_kokoro_pipecat_call(self, _available):
+        spoken = []
+
+        async def chunks(text):
+            spoken.append(text)
+            yield b"\x00\x20" * 1200
+            yield b"\x00\x20" * 1200
+
+        with patch.object(kokoro, "chunks", chunks):
+            await self.run_voice_interview()
+        self.assertEqual(len(spoken), 5)
+        self.assertIn("Eu sou Ayla", spoken[0])
+
+    @override_settings(KOKORO_ENABLED=False)
     async def test_voice_call(self):
+        await self.run_voice_interview()
+
+    async def run_voice_interview(self):
         """WebSocket, pipeline Pipecat e banco reais, sem enviar áudio à OpenAI."""
         responses = [turn("iniciar"), turn("responder", **ALL), turn("confirmar"), PROGRAM]
         utterances = ["Sim", "Meus dados", "Pode salvar"]

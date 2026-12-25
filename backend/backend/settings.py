@@ -142,6 +142,8 @@ MAILERS = {
 # Voice interview
 CLERK_ISSUER = config('CLERK_ISSUER', default='').rstrip('/')
 AI_PROVIDER = config('AI_PROVIDER', default='gemini').strip().lower()
+KOKORO_ENABLED = config('KOKORO_ENABLED', default=True, cast=bool)
+KOKORO_SPEED = config('KOKORO_SPEED', default=1.0, cast=float)
 GEMINI_API_KEY = config('GEMINI_API_KEY', default='').strip()
 GEMINI_MODEL = config('GEMINI_MODEL', default='gemini-3.1-flash-lite')
 GEMINI_USE_PROFILE_NAME = config('GEMINI_USE_PROFILE_NAME', default=False, cast=bool)

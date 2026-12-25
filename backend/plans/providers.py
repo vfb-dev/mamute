@@ -1,6 +1,7 @@
 """Serviços da entrevista. Uma chamada usa o mesmo provedor do início ao fim."""
 
 import json
+import logging
 from contextlib import asynccontextmanager
 from functools import partial
 
@@ -8,9 +9,36 @@ from django.conf import settings
 from google import genai
 from google.genai import types
 from openai import AsyncOpenAI
+from pipecat.frames.frames import ErrorFrame, TTSAudioRawFrame
 from pipecat.services.openai.stt import OpenAISTTService
 from pipecat.services.openai.tts import OpenAIRealtimeTTSService
+from pipecat.services.settings import TTSSettings
+from pipecat.services.tts_service import TTSService
 from pipecat.transcriptions.language import Language
+
+from . import kokoro
+
+
+logger = logging.getLogger(__name__)
+
+
+class AylaTTS(TTSService):
+    """Adaptador para a pipeline Pipecat, com a mesma voz e sessão ONNX do Gemini."""
+
+    def __init__(self):
+        super().__init__(
+            push_start_frame=True, push_stop_frames=True,
+            settings=TTSSettings(model="Kokoro-82M", voice=kokoro.VOICE, language=Language.PT_BR),
+        )
+
+    async def run_tts(self, text, context_id):
+        try:
+            # Uma pausa de inferência no meio do resumo abriria o microfone cedo.
+            audio = b"".join([chunk async for chunk in kokoro.chunks(text)])
+            yield TTSAudioRawFrame(audio, kokoro.RATE, 1, context_id=context_id)
+        except Exception as exc:
+            logger.warning("Falha na voz local (%s)", type(exc).__name__)
+            yield ErrorFrame(error="voice_unavailable")
 
 
 def public_error(error):
@@ -106,7 +134,7 @@ async def voice_services():
                 prompt="Entrevista em português do Brasil sobre treinos, peso, altura e alimentação.",
             ),
         )
-        tts = OpenAIRealtimeTTSService(
+        tts = AylaTTS() if kokoro.available() else OpenAIRealtimeTTSService(
             api_key=key,
             settings=OpenAIRealtimeTTSService.Settings(
                 voice="marin",

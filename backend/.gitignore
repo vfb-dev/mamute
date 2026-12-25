@@ -134,6 +134,7 @@ celerybeat.pid
 # Environments
 .env
 .venv
+/models/kokoro/
 env/
 venv/
 ENV/
