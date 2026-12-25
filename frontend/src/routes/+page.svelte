@@ -1,7 +1,8 @@
 <script>
 	import {
-		Activity, ArrowDown, ArrowRight, BicepsFlexed, Dumbbell, Footprints, Gauge, HeartPulse,
-		Route, Scale, ShoppingBag, Shuffle, Sparkles, Wind, X, Zap
+		Activity, Apple, ArrowDown, ArrowRight, Backpack, BicepsFlexed, CalendarDays, ChevronDown, Clock,
+		Coffee, Dumbbell, Footprints, Gauge, HeartPulse, Route, Salad, Scale, ShoppingBag, Shuffle,
+		Soup, Sparkles, Timer, Utensils, Wind, X, Zap
 	} from '@lucide/svelte';
 	import { tick } from 'svelte';
 	import { primaryButtonStyles } from '#lib/primary-button.js';
@@ -17,13 +18,45 @@
 				{ icon: Scale, title: 'Estabilidade', detail: 'Mantenha o tronco firme ao agachar ou levantar um peso.' },
 				{ icon: ShoppingBag, title: 'Facilidade no dia a dia', detail: 'Carregue sacolas e mova caixas com menos esforço.' }
 			],
-			summary: 'Em cada treino, combine um exercício de pernas com um de empurrar e outro de puxar.',
+			equipment: 'Halteres, banco e polia',
+			summary: 'Treine em dias alternados. Comece com 5 minutos de caminhada e uma série leve de cada exercício.',
 			week: [
-				'Agachamento, supino e remada',
-				'Levantamento terra, desenvolvimento e puxada',
-				'Avanço, flexão de braços e remada com halteres'
+				{
+					title: 'Agachamento e supino', minutes: 35,
+					steps: [
+						['Agachamento com halter', '3 × 10 rep.'],
+						['Supino com halteres', '3 × 8 rep.'],
+						['Remada unilateral', '3 × 10 por lado']
+					],
+					tip: 'Descanse de 60 a 90 segundos entre as séries.'
+				},
+				{
+					title: 'Terra e puxada', minutes: 40,
+					steps: [
+						['Levantamento terra com halteres', '3 × 8 rep.'],
+						['Desenvolvimento sentado', '3 × 10 rep.'],
+						['Puxada na polia alta', '3 × 10 rep.']
+					],
+					tip: 'Descanse 2 minutos no levantamento terra e 90 segundos nos demais exercícios.'
+				},
+				{
+					title: 'Avanço e flexão', minutes: 35,
+					steps: [
+						['Avanço alternado', '3 × 8 por perna'],
+						['Flexão com as mãos no banco', '3 × 8 rep.'],
+						['Remada com halteres', '3 × 10 rep.']
+					],
+					tip: 'Descanse 90 segundos entre as séries. No avanço, complete os dois lados antes da pausa.'
+				}
 			],
-			mealExample: 'Frango grelhado com arroz, feijão e legumes assados.'
+			menu: {
+				breakfast: 'Tapioca com ovos mexidos e uma fatia de mamão.',
+				lunch: 'Frango grelhado com arroz, feijão e legumes assados.',
+				snack: 'Iogurte natural com banana, aveia e canela.',
+				dinner: 'Escondidinho de mandioca com carne moída e salada de rúcula.',
+				before: 'Pão integral com pasta de amendoim e rodelas de banana.',
+				after: 'Sanduíche de frango desfiado com ricota e cenoura ralada.'
+			}
 		},
 		{
 			name: 'Velocidade',
@@ -34,13 +67,47 @@
 				{ icon: Shuffle, title: 'Agilidade', detail: 'Mude de direção com rapidez sem perder o equilíbrio.' },
 				{ icon: Footprints, title: 'Coordenação', detail: 'Sincronize os braços e as pernas a cada passada.' }
 			],
-			summary: 'Combine exercícios de técnica de corrida com tiros curtos e pausas entre as séries.',
+			equipment: 'Cones e espaço plano',
+			summary: 'Pratique em dias alternados. Aumente a velocidade aos poucos e caminhe entre as arrancadas.',
 			week: [
-				'Técnica de corrida e acelerações progressivas',
-				'Arrancadas e mudanças de direção entre cones',
-				'Tiros curtos com recuperação entre as corridas'
+				{
+					title: 'Técnica de corrida', minutes: 25,
+					steps: [
+						['Caminhada e trote leve', '5 min'],
+						['Marcha com elevação dos joelhos', '5 min'],
+						['Aceleração progressiva', '5 × 20 s'],
+						['Caminhada final', '5 min']
+					],
+					tip: 'Caminhe por 1 min e 40 s após cada aceleração, incluindo a última.'
+				},
+				{
+					title: 'Agilidade entre cones', minutes: 25,
+					steps: [
+						['Trote leve', '5 min'],
+						['Zigue-zague entre cones', '4 × 15 s'],
+						['Arrancada em linha reta', '6 × 15 s'],
+						['Caminhada final', '5 min']
+					],
+					tip: 'Caminhe por 1 min e 15 s após cada repetição, inclusive ao trocar de exercício.'
+				},
+				{
+					title: 'Tiros curtos', minutes: 25,
+					steps: [
+						['Trote com aceleração gradual', '8 min'],
+						['Corrida rápida em linha reta', '6 × 20 s'],
+						['Caminhada final', '5 min']
+					],
+					tip: 'Depois de cada tiro, caminhe por 1 min e 40 s antes de acelerar novamente.'
+				}
 			],
-			mealExample: 'Omelete com torradas integrais e uma porção de frutas.'
+			menu: {
+				breakfast: 'Omelete com torradas integrais e uma porção de frutas.',
+				lunch: 'Tilápia grelhada com purê de batata, brócolis e cenoura.',
+				snack: 'Cuscuz de milho com queijo minas e orégano.',
+				dinner: 'Macarrão ao molho de tomate com frango em tiras e abobrinha.',
+				before: 'Banana amassada com um fio de mel.',
+				after: 'Vitamina de morango com leite e aveia.'
+			}
 		},
 		{
 			name: 'Resistência',
@@ -51,16 +118,67 @@
 				{ icon: Activity, title: 'Ritmo constante', detail: 'Mantenha o mesmo passo do início ao fim do treino.' },
 				{ icon: Route, title: 'Maior distância', detail: 'Complete percursos mais longos a pé ou de bicicleta.' }
 			],
-			summary: 'Intercale atividades leves e trechos de ritmo moderado ao longo da semana.',
+			equipment: 'Tênis e bicicleta',
+			summary: 'Alterne caminhada, corrida e bicicleta. Nos trechos leves, mantenha um ritmo que permita conversar.',
 			week: [
-				'Caminhada rápida e trote leve',
-				'Pedalada em ritmo constante',
-				'Corrida com intervalos de caminhada',
-				'Caminhada mais longa em ritmo confortável'
+				{
+					title: 'Caminhada e trote', minutes: 25,
+					steps: [
+						['Caminhada leve', '5 min'],
+						['2 min de caminhada rápida + 1 min de trote', '5 voltas'],
+						['Caminhada final', '5 min']
+					],
+					tip: 'Cada volta dura 3 minutos. Use a caminhada para recuperar o fôlego antes do próximo trote.'
+				},
+				{
+					title: 'Pedalada contínua', minutes: 35,
+					steps: [
+						['Pedalada leve', '5 min'],
+						['Pedalada em ritmo constante', '25 min'],
+						['Pedalada com pouca resistência', '5 min']
+					],
+					tip: 'Nos 25 minutos centrais, ajuste a marcha para manter a cadência nas subidas.'
+				},
+				{
+					title: 'Corrida intervalada', minutes: 30,
+					steps: [
+						['Caminhada leve', '5 min'],
+						['3 min de corrida moderada + 1 min de caminhada', '5 voltas'],
+						['Caminhada final', '5 min']
+					],
+					tip: 'Cada volta dura 4 minutos. Procure manter o mesmo ritmo de corrida nas 5 voltas.'
+				},
+				{
+					title: 'Caminhada longa', minutes: 40,
+					steps: [
+						['Caminhada leve', '5 min'],
+						['Caminhada em ritmo confortável', '30 min'],
+						['Redução gradual do ritmo', '5 min']
+					],
+					tip: 'Em um trajeto de ida e volta, faça o retorno aos 20 minutos.'
+				}
 			],
-			mealExample: 'Arroz integral com grão-de-bico, abóbora assada e folhas verdes.'
+			menu: {
+				breakfast: 'Mingau de aveia com leite, maçã e canela.',
+				lunch: 'Arroz integral com grão-de-bico, abóbora assada e folhas verdes.',
+				snack: 'Pão sírio com homus, pepino e tomate.',
+				dinner: 'Sopa de lentilha com batata e cenoura, acompanhada de pão integral.',
+				before: 'Torrada com geleia de frutas e uma banana.',
+				after: 'Iogurte natural com manga, granola e castanhas.'
+			}
 		}
 	];
+
+	const programViews = [
+		{ id: 'workout', label: 'Treino', icon: Activity },
+		{ id: 'meals', label: 'Alimentação', icon: Utensils }
+	];
+	const mealTimes = /** @type {const} */ ([
+		{ key: 'breakfast', label: 'Café da manhã', icon: Coffee },
+		{ key: 'lunch', label: 'Almoço', icon: Salad },
+		{ key: 'snack', label: 'Lanche da tarde', icon: Apple },
+		{ key: 'dinner', label: 'Jantar', icon: Soup }
+	]);
 
 	const programMetrics = [
 		{ value: '500+', label: 'Programas' },
@@ -87,11 +205,13 @@
 	// A janela nativa do navegador gerencia a tecla Escape e o foco do teclado.
 	/** @type {(typeof programs)[number] | null} */
 	let selectedProgram = $state(null);
+	let programView = $state('workout');
 	/** @type {HTMLDialogElement | undefined} */
 	let programDialog = $state();
 
 	/** @param {(typeof programs)[number]} program */
 	async function showProgram(program) {
+		programView = 'workout';
 		selectedProgram = program;
 		await tick();
 		programDialog?.showModal();
@@ -188,7 +308,6 @@
 						height="1402"
 						fetchpriority="high"
 					/>
-					<span class="pointer-events-none absolute top-0 left-1/2 h-1/5 border-l border-emerald-300/25" aria-hidden="true"></span>
 				</figure>
 			</div>
 		</section>
@@ -275,43 +394,134 @@
 	<!-- A mesma janela de detalhes é usada nos três cartões. -->
 	<dialog
 		class={[
-			'fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[min(30rem,calc(100%-2rem))] overflow-auto',
-			'rounded-xl border border-green-900/15 bg-white p-[clamp(1.125rem,4vw,1.75rem)] text-[#14291c] backdrop:bg-[#12271c75]'
+			'fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[min(36rem,calc(100%-2rem))] overflow-hidden',
+			'rounded-2xl border border-green-900/15 bg-white text-[#14291c] shadow-xl backdrop:bg-[#12271c75]'
 		]}
 		bind:this={programDialog}
 		aria-labelledby="dialog-title"
+		onclose={() => (selectedProgram = null)}
 	>
 		{#if selectedProgram}
-			<div class="flex items-start justify-between gap-2">
-				<div>
-					<p class={eyebrowStyles}>Programa de exemplo</p>
-					<h2 id="dialog-title" class={[sectionHeadingStyles, 'mt-1.5']}>Treino de {selectedProgram.name.toLowerCase()}</h2>
+			{@const ProgramIcon = selectedProgram.icon}
+			{@const menu = selectedProgram.menu}
+			<div class="flex max-h-[calc(100dvh-2rem-2px)] flex-col">
+				<header class="flex shrink-0 items-center gap-3 px-4 py-3 sm:px-6 sm:py-4">
+					<span class="hidden size-12 shrink-0 place-items-center rounded-xl bg-[#ddf8e6] text-green-800 min-[26rem]:grid">
+						<ProgramIcon size={25} strokeWidth={1.8} aria-hidden="true" />
+					</span>
+					<div class="flex-1">
+						<p class={eyebrowStyles}>Programa de exemplo</p>
+						<h2 id="dialog-title" class={[headingStyles, 'mt-1 text-xl sm:text-[1.625rem]']}>
+							Treino de {selectedProgram.name.toLowerCase()}
+						</h2>
+					</div>
+					<form method="dialog">
+						<button
+							class={['grid size-11 cursor-pointer place-items-center rounded-lg border border-green-900/15 hover:bg-accent', focusStyles]}
+							type="submit"
+							aria-label="Fechar detalhes do programa"
+						>
+							<X size={20} aria-hidden="true" />
+						</button>
+					</form>
+				</header>
+
+				<div role="group" aria-label="Seções do programa" class="mx-4 grid shrink-0 grid-cols-2 gap-1 rounded-xl bg-[#eef5f0] p-1 sm:mx-6">
+					{#each programViews as { id, label, icon: ViewIcon } (id)}
+						<button
+							type="button"
+							class={[
+								'flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg text-[0.8125rem] font-semibold text-[#43574a] sm:text-sm',
+								'hover:text-green-900 aria-pressed:bg-white aria-pressed:text-green-800 aria-pressed:shadow-sm',
+								focusStyles
+							]}
+							aria-pressed={programView === id}
+							onclick={() => (programView = id)}
+						>
+							<ViewIcon class="hidden min-[23rem]:block" size={16} aria-hidden="true" /> {label}
+						</button>
+					{/each}
 				</div>
-				<form method="dialog">
-					<button
-						class={['grid size-11 cursor-pointer place-items-center rounded-md border border-green-900/15 hover:bg-accent', focusStyles]}
-						type="submit"
-						aria-label="Fechar detalhes do programa"
-					>
-						<X size={20} aria-hidden="true" />
-					</button>
-				</form>
+
+				<div hidden={programView !== 'workout'} class="min-h-0 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6">
+					<div class="flex flex-wrap gap-x-5 gap-y-2 text-[0.8125rem] font-semibold text-green-800">
+						<span class="flex items-center gap-2">
+							<CalendarDays size={16} aria-hidden="true" /> {selectedProgram.week.length} dias por semana
+						</span>
+						<span class="flex items-center gap-2">
+							<Backpack size={16} aria-hidden="true" /> {selectedProgram.equipment}
+						</span>
+					</div>
+					<p class="mt-3 text-sm leading-relaxed text-[#43574a]">{selectedProgram.summary}</p>
+
+					<h3 class="mt-5 mb-2.5 font-bold">Exemplo de semana</h3>
+					<div class="grid gap-2">
+						{#each selectedProgram.week as session, index (session.title)}
+							<details name="training-day" open={index === 0}
+								class="group rounded-xl border border-green-900/15 open:border-green-800/30">
+								<summary class={[
+									'flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-xl px-3 py-2.5 text-sm sm:gap-3 sm:px-4',
+									'hover:bg-[#f3faf5] group-open:rounded-b-none group-open:bg-[#eef8f0] [&::-webkit-details-marker]:hidden',
+									focusStyles
+								]}>
+									<span class="shrink-0 text-xs font-bold text-green-800">Dia {index + 1}</span>
+									<span class="flex-1 font-semibold">{session.title}</span>
+									<span class="flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap text-[#43574a]">
+										<Clock size={14} class="hidden sm:block" aria-hidden="true" /> {session.minutes} min
+									</span>
+									<ChevronDown size={16} class="shrink-0 text-green-800 group-open:rotate-180" aria-hidden="true" />
+								</summary>
+								<div class="px-3 pb-3 sm:px-4">
+									<dl class="divide-y divide-green-900/10 py-1 text-[0.8125rem] leading-relaxed sm:text-sm">
+										{#each session.steps as [exercise, dose] (exercise)}
+											<div class="flex items-baseline justify-between gap-3 py-1.5">
+												<dt>{exercise}</dt>
+												<dd class="shrink-0 font-semibold text-green-800 tabular-nums">{dose}</dd>
+											</div>
+										{/each}
+									</dl>
+									<p class="flex items-start gap-2 text-[0.8125rem] leading-relaxed text-[#43574a]">
+										<Timer size={15} class="mt-0.5 shrink-0 text-green-800" aria-hidden="true" />
+										{session.tip}
+									</p>
+								</div>
+							</details>
+						{/each}
+					</div>
+				</div>
+
+				<div hidden={programView !== 'meals'} class="min-h-0 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6">
+					<h3 class="mb-1 font-bold">Cardápio de um dia</h3>
+					<dl class="divide-y divide-green-900/10 text-sm">
+						{#each mealTimes as { key, label, icon: MealIcon } (key)}
+							<div class="relative py-3 pl-11">
+								<dt class="font-semibold">
+									<span class="absolute top-3 left-0 grid size-8 place-items-center rounded-lg bg-[#eaf7ee] text-green-800">
+										<MealIcon size={17} aria-hidden="true" />
+									</span>
+									{label}
+								</dt>
+								<dd class="mt-0.5 leading-relaxed text-[#43574a]">{menu[key]}</dd>
+							</div>
+						{/each}
+					</dl>
+					<h3 class="mt-2 mb-2.5 font-bold">Opções de lanche</h3>
+					<dl class="grid gap-2 text-sm sm:grid-cols-2">
+						{#each [['Antes do treino', menu.before], ['Depois do treino', menu.after]] as [label, idea] (label)}
+							<div class="rounded-xl border border-green-900/10 bg-[#f3faf5] p-3">
+								<dt class="font-semibold text-green-800">{label}</dt>
+								<dd class="mt-1 leading-relaxed text-[#43574a]">{idea}</dd>
+							</div>
+						{/each}
+					</dl>
+				</div>
+
+				<footer class="shrink-0 border-t border-green-900/10 px-4 py-3 sm:px-6 sm:py-4">
+					<a class={[primaryActionStyles, 'w-full justify-center']} href={generateUrl} onclick={() => programDialog?.close()}>
+						Monte seu programa <ArrowRight size={18} aria-hidden="true" />
+					</a>
+				</footer>
 			</div>
-			<p class="mt-3 leading-relaxed text-[#43574a]">{selectedProgram.summary}</p>
-			<h3 class="mt-5 font-bold">Exemplo de semana</h3>
-			<ol class="mt-2 divide-y divide-green-900/10">
-				{#each selectedProgram.week as session, index (session)}
-					<li class="flex gap-3 py-2.5 text-sm leading-relaxed text-[#43574a]">
-						<span class="shrink-0 font-semibold text-green-800">Dia {index + 1}</span>
-						{session}
-					</li>
-				{/each}
-			</ol>
-			<h3 class="mt-4 font-bold">Sugestão de refeição</h3>
-			<p class="mt-2 text-[#43574a]">{selectedProgram.mealExample}</p>
-			<a class={[primaryActionStyles, 'mt-5']} href={generateUrl} onclick={() => programDialog?.close()}>
-				Monte seu programa <ArrowRight size={18} aria-hidden="true" />
-			</a>
 		{/if}
 	</dialog>
 </main>
