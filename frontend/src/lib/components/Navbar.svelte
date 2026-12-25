@@ -43,14 +43,14 @@
 <!-- Cabeçalho fixo e contêiner com a largura da página. -->
 <header class="sticky top-0 z-10 border-b border-[#dbeae1] bg-white text-[#172b20]">
 	<div class="mx-auto flex min-h-14 w-(--app-content-width) items-center justify-between">
-		<!-- Logo e nome do Mamute com link para o início. -->
+		<!-- Logo e nome do Mamute IA com link para o início. -->
 		<a
-			class={['inline-flex items-center gap-2.5 rounded-md text-xl leading-normal font-[760] tracking-[-0.045em]', focusStyles]}
+			class={['inline-flex items-center gap-2.5 rounded-md text-xl leading-normal font-[760] tracking-[-0.045em] max-[22rem]:text-base', focusStyles]}
 			href="/"
 			onclick={closeMenu}
 		>
 			<img src={mamuteLogo} alt="" width="36" height="36" class="size-9 shrink-0 rounded-lg" />
-			Mamute
+			Mamute IA
 		</a>
 
 		{#if signedIn}

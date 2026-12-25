@@ -56,7 +56,7 @@
 </script>
 
 <svelte:head>
-	<title>Meus programas | Mamute</title>
+	<title>Meus programas | Mamute IA</title>
 </svelte:head>
 
 {#snippet savedAt(/** @type {PlanSummary} */ item, /** @type {boolean} */ current)}
@@ -149,6 +149,6 @@
 			Este programa foi gerado por IA. Confira as sugestões com um profissional de educação física e um nutricionista antes de começar.
 		</p>
 	{:else}
-		<p>Você ainda não tem um programa. Converse com o Mamute para criar o primeiro.</p>
+		<p>Você ainda não tem um programa. Converse com o Mamute IA para criar o primeiro.</p>
 	{/if}
 </main>

@@ -58,7 +58,7 @@ def get_profile(connection):
         clerk_id = verify_session(connection.cookies.get("__session"), connection.headers.get("origin"))
         return UserProfile.objects.get(clerk_id=clerk_id, user__is_active=True)
     except UserProfile.DoesNotExist:
-        raise HTTPException(409, "Seu perfil ainda não foi sincronizado com o Mamute.") from None
+        raise HTTPException(409, "Seu perfil ainda não foi sincronizado com o Mamute IA.") from None
     finally:
         close_old_connections()
 
@@ -68,7 +68,7 @@ def check_available(profile):
     if settings.AI_PROVIDER not in keys:
         raise HTTPException(503, "O provedor de IA configurado não é compatível.")
     if not keys[settings.AI_PROVIDER]:
-        raise HTTPException(503, "O serviço de IA ainda não foi configurado no Mamute.")
+        raise HTTPException(503, "O serviço de IA ainda não foi configurado no Mamute IA.")
     if profile.pk in active_calls:
         raise HTTPException(409, "Você já tem uma entrevista em andamento.")
 

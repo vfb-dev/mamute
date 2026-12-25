@@ -3,7 +3,7 @@
 </script>
 
 <svelte:head>
-	<title>Entrar | Mamute</title>
+	<title>Entrar | Mamute IA</title>
 </svelte:head>
 
 <main class="flex w-full flex-1 items-center justify-center">

@@ -11,7 +11,7 @@
 	} from '@lucide/svelte';
 	import { tick } from 'svelte';
 	import { primaryButtonStyles } from '#lib/primary-button.js';
-	import mamuteHero from '#lib/assets/mamute-hero.jpg';
+	import primalWorkout from '#lib/assets/primal-workout.webp';
 
 	// Fotos de pessoas praticando exercícios, disponíveis gratuitamente no Pexels.
 	// Fotos de Sarah e Elena por Gustavo Fring: https://www.pexels.com/photo/6496088/ e https://www.pexels.com/photo/4970978/
@@ -129,7 +129,7 @@
 </script>
 
 <svelte:head>
-	<title>Mamute | Transforme seu corpo</title>
+	<title>Mamute IA | Transforme seu corpo</title>
 	<meta
 		name="description"
 		content="Converse com o assistente de IA e receba planos alimentares e rotinas de treino feitos para você."
@@ -202,7 +202,7 @@
 				</div>
 			</div>
 
-			<!-- As linhas nos cantos emolduram o retrato do mamute. -->
+			<!-- As linhas nos cantos emolduram a ilustração. -->
 			<div
 				class={[
 					'relative mx-auto w-full max-w-120 px-[clamp(1.125rem,3.45vw,3rem)] pt-[clamp(0.5rem,0.9vw,0.875rem)] pb-[clamp(0.75rem,1.7vw,1.5rem)]',
@@ -218,10 +218,10 @@
 				<figure class="relative aspect-17/25 w-full overflow-hidden rounded-lg border border-green-900/20 bg-[#0c2118]">
 					<img
 						class="absolute inset-0 size-full object-cover object-[center_30%]"
-						src={mamuteHero}
-						alt="Mamute com armadura iluminado por uma luz verde"
-						width="1000"
-						height="1250"
+						src={primalWorkout}
+						alt="Desenho a lápis de uma mulher levantando um halter de pedra"
+						width="1122"
+						height="1402"
 						fetchpriority="high"
 					/>
 					<span class="pointer-events-none absolute top-0 left-1/2 h-1/5 border-l border-emerald-300/25" aria-hidden="true"></span>

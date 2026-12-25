@@ -97,7 +97,7 @@
 			<form class="flex items-center gap-2 rounded-3xl border border-green-900/20 bg-[#fbfdfc] p-1.5 focus-within:border-green-700 focus-within:ring-2 focus-within:ring-green-700/10"
 				onsubmit={(event) => { event.preventDefault(); void submit(); }}>
 				<input bind:this={field} bind:value={draft} type="text" maxlength="1000" autocomplete="off"
-					aria-label="Mensagem para o Mamute" enterkeyhint="send"
+					aria-label="Mensagem para o Mamute IA" enterkeyhint="send"
 					placeholder={chat ? 'Digite sua resposta…' : 'Ou responda por texto…'}
 					class="min-w-0 flex-1 bg-transparent pl-3 text-base outline-none placeholder:text-[#65776b] sm:text-sm" />
 				<button type="submit" aria-label="Enviar mensagem" disabled={!enabled || !draft.trim()}

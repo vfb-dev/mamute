@@ -1,4 +1,4 @@
-"""Transporte de áudio, detecção de fala e diálogo de uma chamada do Mamute."""
+"""Transporte de áudio, detecção de fala e diálogo de uma chamada do Mamute IA."""
 
 import asyncio
 import logging

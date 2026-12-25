@@ -6,7 +6,7 @@
 </script>
 
 <svelte:head>
-	<title>{errorTitle} | Mamute</title>
+	<title>{errorTitle} | Mamute IA</title>
 </svelte:head>
 
 <main class="flex w-full flex-1 flex-col items-center justify-center gap-4 px-4 py-12 text-center">

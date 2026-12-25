@@ -35,7 +35,7 @@
 		<div class="grid items-start gap-x-8 gap-y-6 py-8 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] lg:py-10">
 			<a class={['inline-flex w-fit items-center gap-2 rounded-md text-lg font-bold tracking-tight text-[#172b20]', focusStyles]} href="/">
 				<img src={mamuteLogo} alt="" width="28" height="28" class="size-7 shrink-0 rounded-md" />
-				Mamute
+				Mamute IA
 			</a>
 
 			<nav class="grid grid-cols-2 gap-6" aria-label="Navegação do rodapé">
@@ -54,7 +54,7 @@
 
 		<!-- Direitos autorais e crédito do projeto. -->
 		<div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-t border-green-900/15 py-3">
-			<p>© {year} Mamute</p>
+			<p>© {year} Mamute IA</p>
 			<p>
 				Desenvolvido por
 				<a class={[linkStyles, 'gap-1 font-semibold text-green-800']} href={`https://github.com/${githubUser}`} aria-label={`${githubUser} no GitHub`}>

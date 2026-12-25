@@ -116,7 +116,7 @@
 			voiceHint = !micAvailable && !canSpeak()
 				? 'Este navegador não oferece voz. Você pode responder pelo chat.' : '';
 		} else if (!window.isSecureContext || typeof navigator.mediaDevices?.getUserMedia !== 'function') {
-			voiceHint = 'Para usar o microfone, abra o Mamute em HTTPS em um navegador compatível ou use o chat.';
+			voiceHint = 'Para usar o microfone, abra o Mamute IA em HTTPS em um navegador compatível ou use o chat.';
 		}
 		return true;
 	}
@@ -195,7 +195,7 @@
 					muted = true;
 					voiceNotice = window.isSecureContext
 						? 'Este navegador não reconhece fala. Ouça as perguntas e responda pelo teclado.'
-						: 'Abra o Mamute em HTTPS para usar o microfone. Você pode responder pelo teclado.';
+						: 'Abra o Mamute IA em HTTPS para usar o microfone. Você pode responder pelo teclado.';
 				}
 				socket = new WebSocket(url);
 				socket.onmessage = ({ data }) => {
@@ -203,7 +203,7 @@
 					try {
 						receive(JSON.parse(data));
 					} catch {
-						fail('Não consegui ler a resposta do Mamute. Inicie outra conversa.');
+						fail('Não consegui ler a resposta do Mamute IA. Inicie outra conversa.');
 					}
 				};
 				socket.onclose = ({ reason }) => {
@@ -314,7 +314,7 @@
 <svelte:window onpagehide={() => void hangUp()} />
 
 <svelte:head>
-	<title>Gerar programa | Mamute</title>
+	<title>Gerar programa | Mamute IA</title>
 </svelte:head>
 
 <!-- Desconta a altura da barra de navegação e o espaçamento de .app-content. -->
@@ -331,11 +331,11 @@
 		</h1>
 		<p class="mt-2.5 text-sm leading-relaxed text-balance text-[#43574a] sm:text-[0.9375rem]" aria-live="polite">
 			{#if active && chat}
-				{connecting ? 'Conectando ao Mamute…' : 'Responda por texto, no seu ritmo.'}
+				{connecting ? 'Conectando ao Mamute IA…' : 'Responda por texto, no seu ritmo.'}
 			{:else if active}
-				{connecting ? 'Conectando ao Mamute…' : stage === 'gerando' ? 'Montando seu programa…' : 'Responda por voz ou digite sua resposta após cada pergunta.'}
+				{connecting ? 'Conectando ao Mamute IA…' : stage === 'gerando' ? 'Montando seu programa…' : 'Responda por voz ou digite sua resposta após cada pergunta.'}
 			{:else}
-				Converse com o Mamute por voz ou texto para montar seu treino e sua alimentação.
+				Converse com o Mamute IA por voz ou texto para montar seu treino e sua alimentação.
 			{/if}
 		</p>
 	</header>
