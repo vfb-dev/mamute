@@ -1,5 +1,5 @@
 <script>
-	import mamuteHero from '#lib/assets/mamute-hero.jpg';
+	import coachAvatar from '#lib/assets/coach-wink.webp';
 	import { primaryButtonStyles } from '#lib/primary-button.js';
 	import { AudioLines, Check, MessageCircle, Mic, MicOff, Phone, PhoneOff, UserRound, X } from '@lucide/svelte';
 	import { onDestroy, onMount } from 'svelte';
@@ -296,7 +296,7 @@
 		{
 			name: 'Mamute IA',
 			description: 'Treino e nutrição',
-			photo: mamuteHero,
+			photo: coachAvatar,
 			speaking: botSpeaking,
 			status: !active ? 'Aguardando' : connecting ? 'Conectando' : botSpeaking ? 'Falando' :
 				stage === 'gerando' ? 'Criando plano' : thinking ? 'Pensando' : muted ? 'Aguardando texto' : 'Ouvindo'

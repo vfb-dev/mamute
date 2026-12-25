@@ -1,7 +1,7 @@
 <script>
 	import { ArrowUp, LoaderCircle, MessageCircle } from '@lucide/svelte';
 	import { tick } from 'svelte';
-	import mamuteHero from '#lib/assets/mamute-hero.jpg';
+	import coachAvatar from '#lib/assets/coach-wink.webp';
 
 	/**
 	 * @type {{
@@ -39,7 +39,7 @@
 	<div class="flex items-center justify-between gap-2 border-b border-green-900/10 px-4 py-3 sm:px-5">
 		<div class="flex items-center gap-2.5">
 			{#if chat}
-				<img src={mamuteHero} width="36" height="36" alt="" class="size-9 rounded-full object-cover object-top" />
+				<img src={coachAvatar} width="36" height="36" alt="" class="size-9 rounded-full object-cover object-top" />
 			{:else}
 				<MessageCircle size={18} class="text-green-800" aria-hidden="true" />
 			{/if}
