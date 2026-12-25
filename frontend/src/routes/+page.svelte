@@ -1,92 +1,64 @@
 <script>
 	import {
-		Activity,
-		ArrowDown,
-		ArrowRight,
-		CalendarDays,
-		Dumbbell,
-		Sparkles,
-		Utensils,
-		X
+		Activity, ArrowDown, ArrowRight, BicepsFlexed, Dumbbell, Footprints, Gauge, HeartPulse,
+		Route, Scale, ShoppingBag, Shuffle, Sparkles, Wind, X, Zap
 	} from '@lucide/svelte';
 	import { tick } from 'svelte';
 	import { primaryButtonStyles } from '#lib/primary-button.js';
 	import primalWorkout from '#lib/assets/primal-workout.webp';
 
-	// Fotos de pessoas praticando exercícios, disponíveis gratuitamente no Pexels.
-	// Fotos de Sarah e Elena por Gustavo Fring: https://www.pexels.com/photo/6496088/ e https://www.pexels.com/photo/4970978/
-	// Foto de Michael por Tima Miroshnichenko: https://www.pexels.com/photo/5327506/
-	import sarahPortrait from '#lib/assets/gallery/sarah.jpg';
-	import michaelPortrait from '#lib/assets/gallery/michael.jpg';
-	import elenaPortrait from '#lib/assets/gallery/elena.jpg';
-
-	// Edite estes perfis fictícios para atualizar os cartões e as janelas de detalhes.
 	const programs = [
 		{
-			id: 'build-a-base',
-			name: 'Sarah',
-			portrait: sarahPortrait,
-			age: 34,
-			days: 4,
-			level: 'Iniciante',
-			goal: 'Emagrecimento',
-			training: 'Programa de emagrecimento para iniciantes',
-			equipment: 'Academia em casa',
-			nutrition: 'Plano alimentar equilibrado sem lactose',
-			nutritionDetail: 'Refeições simples para a semana',
-			mealExample: 'Experimente iogurte sem lactose com aveia e frutas vermelhas ou uma tigela de arroz integral com grão-de-bico e legumes.',
-			focus: 'Movimentos de baixo impacto em ritmo constante',
-			summary: 'Crie uma rotina com treinos curtos para o corpo todo, cardio de baixo impacto e tempo para recuperação.',
+			name: 'Força',
+			icon: Dumbbell,
+			description: 'Treine o corpo inteiro com pesos e aumente a carga aos poucos.',
+			benefits: [
+				{ icon: BicepsFlexed, title: 'Força muscular', detail: 'Levante mais peso sem perder o controle do movimento.' },
+				{ icon: Scale, title: 'Estabilidade', detail: 'Mantenha o tronco firme ao agachar ou levantar um peso.' },
+				{ icon: ShoppingBag, title: 'Facilidade no dia a dia', detail: 'Carregue sacolas e mova caixas com menos esforço.' }
+			],
+			summary: 'Em cada treino, combine um exercício de pernas com um de empurrar e outro de puxar.',
 			week: [
-				'Dia 1 · Treino de força para o corpo todo',
-				'Dia 2 · Cardio de baixo impacto',
-				'Dia 3 · Treino de força para o corpo todo',
-				'Dia 4 · Caminhada e mobilidade'
-			]
+				'Agachamento, supino e remada',
+				'Levantamento terra, desenvolvimento e puxada',
+				'Avanço, flexão de braços e remada com halteres'
+			],
+			mealExample: 'Frango grelhado com arroz, feijão e legumes assados.'
 		},
 		{
-			id: 'build-muscle',
-			name: 'Michael',
-			portrait: michaelPortrait,
-			age: 28,
-			days: 5,
-			level: 'Intermediário',
-			goal: 'Ganho de massa',
-			training: 'Treino com foco em hipertrofia',
-			equipment: 'Academia equipada',
-			nutrition: 'Plano alimentar para hipertrofia',
-			nutritionDetail: 'Ideias de refeições ricas em proteína',
-			mealExample: 'Exemplos de refeições incluem ovos com torradas no café da manhã ou frango com arroz e legumes no jantar.',
-			focus: 'Progressão gradual ao longo da semana',
-			summary: 'Siga uma divisão de treino de cinco dias na academia, com foco em cada grupo muscular e um dia dedicado aos braços e ao core.',
+			name: 'Velocidade',
+			icon: Zap,
+			description: 'Combine tiros curtos, arrancadas e mudanças de direção.',
+			benefits: [
+				{ icon: Gauge, title: 'Aceleração', detail: 'Ganhe velocidade logo nos primeiros passos da corrida.' },
+				{ icon: Shuffle, title: 'Agilidade', detail: 'Mude de direção com rapidez sem perder o equilíbrio.' },
+				{ icon: Footprints, title: 'Coordenação', detail: 'Sincronize os braços e as pernas a cada passada.' }
+			],
+			summary: 'Combine exercícios de técnica de corrida com tiros curtos e pausas entre as séries.',
 			week: [
-				'Dia 1 · Exercícios de empurrar para membros superiores',
-				'Dia 2 · Treino de força para membros inferiores',
-				'Dia 3 · Braços e core',
-				'Dia 4 · Exercícios de puxar para membros superiores',
-				'Dia 5 · Exercícios complementares para membros inferiores'
-			]
+				'Técnica de corrida e acelerações progressivas',
+				'Arrancadas e mudanças de direção entre cones',
+				'Tiros curtos com recuperação entre as corridas'
+			],
+			mealExample: 'Omelete com torradas integrais e uma porção de frutas.'
 		},
 		{
-			id: 'move-better',
-			name: 'Elena',
-			portrait: elenaPortrait,
-			age: 45,
-			days: 3,
-			level: 'Intermediário',
-			goal: 'Condicionamento',
-			training: 'Programa de treino funcional',
-			equipment: 'Apenas com o peso do corpo',
-			nutrition: 'Alimentação vegetariana equilibrada',
-			nutritionDetail: 'Proteínas de origem vegetal',
-			mealExample: 'Exemplos de refeições incluem sopa de lentilha com pão integral ou tofu salteado com legumes.',
-			focus: 'Equilíbrio, mobilidade e coordenação',
-			summary: 'Pratique movimentos do dia a dia, como dar passos, alcançar objetos, agachar e se equilibrar.',
+			name: 'Resistência',
+			icon: HeartPulse,
+			description: 'Alterne caminhada, corrida e bicicleta em diferentes ritmos.',
+			benefits: [
+				{ icon: Wind, title: 'Mais fôlego', detail: 'Suba escadas e ladeiras com menos pausas para respirar.' },
+				{ icon: Activity, title: 'Ritmo constante', detail: 'Mantenha o mesmo passo do início ao fim do treino.' },
+				{ icon: Route, title: 'Maior distância', detail: 'Complete percursos mais longos a pé ou de bicicleta.' }
+			],
+			summary: 'Intercale atividades leves e trechos de ritmo moderado ao longo da semana.',
 			week: [
-				'Dia 1 · Equilíbrio e core',
-				'Dia 2 · Movimentos para o corpo todo',
-				'Dia 3 · Mobilidade e coordenação'
-			]
+				'Caminhada rápida e trote leve',
+				'Pedalada em ritmo constante',
+				'Corrida com intervalos de caminhada',
+				'Caminhada mais longa em ritmo confortável'
+			],
+			mealExample: 'Arroz integral com grão-de-bico, abóbora assada e folhas verdes.'
 		}
 	];
 
@@ -98,7 +70,7 @@
 
 	const generateUrl = '/generate-program';
 
-	// Classes Tailwind compartilhadas pelos botões, títulos e ícones de treino da página inicial.
+	// Classes Tailwind compartilhadas pelos botões e títulos da página inicial.
 	const focusStyles = 'focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-ring';
 	const actionStyles = [
 		'inline-flex items-center rounded-md whitespace-nowrap',
@@ -110,9 +82,7 @@
 	const headingStyles = 'leading-[1.15] font-[750] tracking-[-0.045em]';
 	const sectionHeadingStyles = [headingStyles, 'text-[clamp(1.5rem,3vw,2rem)]'];
 	const eyebrowStyles = 'flex items-center gap-2.5 font-mono text-xs leading-snug font-semibold tracking-[0.105em] text-green-800 uppercase';
-	const statusDotStyles = 'size-1.75 shrink-0 rounded-full bg-green-800';
 	const artworkCornerStyles = 'absolute size-[clamp(1.125rem,3.35vw,2.75rem)] border-green-800/40';
-	const featureIconStyles = 'grid size-8 shrink-0 place-items-center rounded-md border border-green-900/15 bg-[#eaf7ee] text-green-800';
 
 	// A janela nativa do navegador gerencia a tecla Escape e o foco do teclado.
 	/** @type {(typeof programs)[number] | null} */
@@ -129,7 +99,7 @@
 </script>
 
 <svelte:head>
-	<title>Mamute IA | Transforme seu corpo</title>
+	<title>Mamute IA | Desperte sua força ancestral com tecnologia avançada de IA</title>
 	<meta
 		name="description"
 		content="Converse com o assistente de IA e receba planos alimentares e rotinas de treino feitos para você."
@@ -153,26 +123,20 @@
 			]}
 			aria-labelledby="home-title"
 		>
-			<div class="relative pt-8 min-[47rem]:pt-[clamp(2.75rem,5.45vw,4.75rem)]">
+			<div class="@container relative pt-8 min-[47rem]:pt-[clamp(2.75rem,5.45vw,4.75rem)]">
 				<!-- A linha no canto superior esquerdo emoldura o título. -->
 				<span
 					class="pointer-events-none absolute top-0 left-0 h-[clamp(1.5rem,4.9vw,3.5rem)] w-[clamp(3.5rem,8.6vw,7.5rem)] border-t border-l border-green-800/40"
 					aria-hidden="true"
 				></span>
-				<h1
-					id="home-title"
-					class={[
-						'text-[clamp(2.25rem,10vw,4rem)] leading-[1.06] font-extrabold tracking-[-0.065em]',
-						'min-[47rem]:text-[clamp(2.375rem,3.75vw,4.125rem)]'
-					]}
-				>
-					<span class="block">Transforme</span>
-					<span class="block text-green-800">seu corpo</span>
+				<h1 id="home-title" class="text-[clamp(1.625rem,9cqi,3.5rem)] leading-[1.06] font-extrabold tracking-[-0.065em]">
+					<span class="block">Desperte sua</span>
+					<span class="block text-green-800">força ancestral</span>
 					<span class="block">com tecnologia</span>
 					<span class="block">avançada de <span class="text-green-800">IA</span></span>
 				</h1>
 				<div class="mt-[clamp(1rem,1.8vw,1.625rem)] border-t border-green-800/30 pt-[clamp(0.875rem,1.65vw,1.5rem)]">
-					<p class="max-w-[44ch] text-[clamp(0.875rem,1.25vw,1rem)] leading-relaxed text-[#43574a]">
+					<p class="max-w-[44ch] text-[clamp(0.875rem,1.25vw,1rem)] leading-relaxed text-balance text-[#43574a]">
 						Converse com o assistente de IA e receba planos alimentares e rotinas de treino feitos para você.
 					</p>
 				</div>
@@ -229,11 +193,10 @@
 			</div>
 		</section>
 
-		<!-- A galeria exibe os perfis fictícios definidos no início deste arquivo. -->
-		<section id="programs" class="mx-auto max-w-md scroll-mt-18 md:max-w-4xl" aria-labelledby="programs-title">
+		<section id="programs" class="mx-auto max-w-md scroll-mt-18 md:max-w-5xl md:px-6 lg:px-8" aria-labelledby="programs-title">
 			<header class="overflow-hidden rounded-xl border border-green-900/15 bg-[#eef8f0]">
 				<div class="flex items-center justify-between gap-2 border-b border-green-900/15 px-3 py-1.5 font-mono text-[0.6875rem] font-semibold tracking-wide text-[#43574a] uppercase max-[22rem]:text-[0.625rem]">
-					<span class="flex items-center gap-2 text-green-800"><span class={statusDotStyles}></span> Galeria de programas</span>
+					<span class="flex items-center gap-2 text-green-800"><span class="size-1.75 shrink-0 rounded-full bg-green-800"></span> Galeria de programas</span>
 					<span>Planos em destaque</span>
 				</div>
 				<div class="px-3 py-4 text-center sm:px-5 sm:py-5">
@@ -243,74 +206,61 @@
 					<p class="mx-auto mt-2 max-w-[47ch] text-xs leading-relaxed text-[#43574a] sm:text-sm">
 						Conheça programas de treino e alimentação pensados para diferentes objetivos, níveis de experiência e rotinas.
 					</p>
-					<dl class="mx-auto mt-3 grid max-w-sm grid-cols-[1fr_auto_1.35fr] divide-x divide-green-900/15 font-mono">
-						{#each programMetrics as { value, label } (label)}
-							<div class="flex flex-col gap-0.5 px-1 even:px-2 sm:even:px-5">
-								<dt class="order-last text-[0.625rem] tracking-wide text-[#43574a] uppercase">{label}</dt>
-								<dd class="text-base font-semibold text-green-800 sm:text-lg">{value}</dd>
-							</div>
-						{/each}
-					</dl>
 				</div>
 			</header>
 
-			<div class="mt-8 grid gap-4 md:grid-cols-3 lg:gap-5">
-				{#each programs as program (program.id)}
-					<article class="flex min-w-0 flex-col overflow-hidden rounded-xl border border-green-900/15 bg-white" aria-labelledby={program.id}>
-						<header class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-green-900/15 bg-[#f3faf5] px-4 py-2">
-							<span class="flex items-center gap-1 rounded-sm bg-[#e2f4e8] px-2 py-0.5 text-[0.6875rem] font-semibold whitespace-nowrap text-green-800">
-								<Sparkles size={12} aria-hidden="true" /> {program.goal}
-							</span>
-							<span class="font-mono text-[0.625rem] font-semibold text-[#43574a] uppercase">{program.level}</span>
-						</header>
-
-						<div class="flex flex-1 flex-col px-4 pt-5 pb-4">
-							<!-- Foto, nome e frequência semanal do perfil. -->
-							<div class="flex items-center gap-3">
-								<img src={program.portrait} alt="" width="44" height="44" loading="lazy" decoding="async" class="size-11 shrink-0 rounded-full border border-green-900/15 object-cover" />
-								<div>
-									<h3 id={program.id} class="text-base leading-tight font-bold">{program.name}</h3>
-									<p class="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-[#43574a]">
-										<CalendarDays size={13} aria-hidden="true" /> {program.age} anos · {program.days} dias/sem.
-									</p>
-								</div>
+			<ul class="mt-8 grid gap-x-3 gap-y-4 md:grid-cols-3 lg:gap-5">
+				{#each programs as program (program.name)}
+					{@const Icon = program.icon}
+					<li
+						class={[
+							'group relative grid gap-y-5 rounded-xl border border-green-900/15 bg-white p-5 shadow-xs md:row-span-3 md:grid-rows-subgrid lg:p-6',
+							'hover:border-green-700/60 hover:shadow-md motion-safe:transition-all motion-safe:hover:-translate-y-0.5'
+						]}
+					>
+						<div>
+							<div class="flex items-center gap-3 md:flex-col md:items-start md:gap-5">
+								<span class="grid size-12 place-items-center rounded-xl border border-green-800/10 bg-[#ddf8e6] text-green-800 group-hover:bg-primary motion-safe:transition-colors md:size-14">
+									<Icon size={28} strokeWidth={1.8} aria-hidden="true" />
+								</span>
+								<h3 class="text-[1.375rem] leading-tight font-[750] tracking-[-0.035em]">{program.name}</h3>
 							</div>
+							<p class="mt-2 text-sm leading-relaxed text-[#43574a]">{program.description}</p>
+						</div>
 
-							<ul class="my-4 grid gap-3 text-sm leading-snug">
-								{#each [
-									{ icon: Dumbbell, title: program.training, detail: program.equipment },
-									{ icon: Utensils, title: program.nutrition, detail: program.nutritionDetail },
-									{ icon: Activity, title: 'Foco do treino', detail: program.focus }
-								] as { icon: Icon, title, detail } (title)}
+						<div class="border-t border-green-900/10 pt-4">
+							<h4 class={eyebrowStyles}>Benefícios</h4>
+							<ul class="mt-3.5 grid gap-4">
+								{#each program.benefits as { icon: BenefitIcon, title, detail } (title)}
 									<li class="flex items-start gap-2.5">
-										<span class={featureIconStyles}><Icon size={16} aria-hidden="true" /></span>
+										<span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[#eaf7ee] text-green-800">
+											<BenefitIcon size={17} aria-hidden="true" />
+										</span>
 										<div>
-											<span class="block font-semibold">{title}</span>
-											<span class="mt-0.5 block text-xs text-[#43574a]">{detail}</span>
+											<p class="text-sm leading-snug font-semibold">{title}</p>
+											<p class="mt-0.5 text-[0.8125rem] leading-relaxed text-[#43574a]">{detail}</p>
 										</div>
 									</li>
 								{/each}
 							</ul>
-
-							<div class="mt-auto border-t border-green-900/15 pt-3">
-								<p class="line-clamp-3 text-[0.8125rem] leading-relaxed text-[#43574a]">{program.summary}</p>
-							</div>
 						</div>
 
-						<footer class="border-t border-green-900/15 bg-[#f9fcfa] px-4 py-3">
-							<button
-								class={[actionStyles, 'min-h-11 w-full cursor-pointer justify-between gap-2 px-3 py-2 text-left text-sm']}
-								type="button"
-								aria-label={'Ver detalhes do programa de ' + program.name}
-								aria-haspopup="dialog"
-								onclick={() => showProgram(program)}
-							>
-								Ver detalhes <ArrowRight class="shrink-0" size={16} aria-hidden="true" />
-							</button>
-						</footer>
-					</article>
+						<button
+							type="button"
+							class={[
+								'flex cursor-pointer items-center justify-between border-t border-green-900/10 pt-4 text-sm font-[650] text-green-800',
+								'after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-[3px] focus-visible:after:outline-ring'
+							]}
+							aria-label={'Ver treino de ' + program.name}
+							aria-haspopup="dialog"
+							onclick={() => showProgram(program)}
+						>
+							Ver treino
+							<ArrowRight size={18} class="motion-safe:transition-transform motion-safe:group-hover:translate-x-1" aria-hidden="true" />
+						</button>
+					</li>
 				{/each}
-			</div>
+			</ul>
 
 			<!-- Este botão leva à mesma página do botão principal. -->
 			<div class="mt-[clamp(2rem,3.5vw,2.5rem)] text-center">
@@ -334,8 +284,8 @@
 		{#if selectedProgram}
 			<div class="flex items-start justify-between gap-2">
 				<div>
-					<p class={eyebrowStyles}>Programa de exemplo · {selectedProgram.goal}</p>
-					<h2 id="dialog-title" class={[sectionHeadingStyles, 'mt-1.5']}>{selectedProgram.training}</h2>
+					<p class={eyebrowStyles}>Programa de exemplo</p>
+					<h2 id="dialog-title" class={[sectionHeadingStyles, 'mt-1.5']}>Treino de {selectedProgram.name.toLowerCase()}</h2>
 				</div>
 				<form method="dialog">
 					<button
@@ -347,17 +297,17 @@
 					</button>
 				</form>
 			</div>
-			<p class="mt-3 text-sm font-semibold text-[#43574a]">
-				{selectedProgram.name} · {selectedProgram.days} dias por semana · {selectedProgram.equipment}
-			</p>
-			<p class="mt-2 text-[#43574a]">{selectedProgram.summary}</p>
+			<p class="mt-3 leading-relaxed text-[#43574a]">{selectedProgram.summary}</p>
 			<h3 class="mt-5 font-bold">Exemplo de semana</h3>
-			<ul class="mt-2 list-disc pl-5 leading-[1.8] text-[#43574a] marker:text-green-800">
-				{#each selectedProgram.week as session (session)}
-					<li>{session}</li>
+			<ol class="mt-2 divide-y divide-green-900/10">
+				{#each selectedProgram.week as session, index (session)}
+					<li class="flex gap-3 py-2.5 text-sm leading-relaxed text-[#43574a]">
+						<span class="shrink-0 font-semibold text-green-800">Dia {index + 1}</span>
+						{session}
+					</li>
 				{/each}
-			</ul>
-			<h3 class="mt-5 font-bold">{selectedProgram.nutrition}</h3>
+			</ol>
+			<h3 class="mt-4 font-bold">Sugestão de refeição</h3>
 			<p class="mt-2 text-[#43574a]">{selectedProgram.mealExample}</p>
 			<a class={[primaryActionStyles, 'mt-5']} href={generateUrl} onclick={() => programDialog?.close()}>
 				Monte seu programa <ArrowRight size={18} aria-hidden="true" />
