@@ -54,7 +54,7 @@ def turn(intent, **answers):
 class InterviewTests(SimpleTestCase):
     def test_invitation_missing_fields_and_corrections(self):
         interview = Interview("Ana")
-        self.assertIn("Olá, Ana!", interview.question)
+        self.assertTrue(interview.question.startswith("Olá, Ana! Eu sou Ayla."))
         interview.advance(turn("responder", age=32))
         self.assertEqual(interview.answers, {})
         interview.advance(turn("iniciar", age=31, height=171))

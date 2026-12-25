@@ -63,7 +63,7 @@ export async function speak(text, signal) {
 }
 
 /**
- * Uma sessão de reconhecimento por resposta. Apenas o texto final vai ao Mamute IA.
+ * Uma sessão de reconhecimento por resposta. Apenas o texto final é enviado à Ayla.
  * @param {AbortSignal} signal
  * @param {() => void} onSpeech
  * @returns {Promise<string>}

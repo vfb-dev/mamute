@@ -43,7 +43,7 @@
 			{:else}
 				<MessageCircle size={18} class="text-green-800" aria-hidden="true" />
 			{/if}
-			<h2 class="text-sm font-bold">{chat ? 'Mamute IA' : 'Conversa da chamada'}</h2>
+			<h2 class="text-sm font-bold">{chat ? 'Ayla' : 'Conversa da chamada'}</h2>
 		</div>
 		<span class="text-xs font-semibold text-green-800">
 			{#if !active}
@@ -97,7 +97,7 @@
 			<form class="flex items-center gap-2 rounded-3xl border border-green-900/20 bg-[#fbfdfc] p-1.5 focus-within:border-green-700 focus-within:ring-2 focus-within:ring-green-700/10"
 				onsubmit={(event) => { event.preventDefault(); void submit(); }}>
 				<input bind:this={field} bind:value={draft} type="text" maxlength="1000" autocomplete="off"
-					aria-label="Mensagem para o Mamute IA" enterkeyhint="send"
+					aria-label="Mensagem para a Ayla" enterkeyhint="send"
 					placeholder={chat ? 'Digite sua resposta…' : 'Ou responda por texto…'}
 					class="min-w-0 flex-1 bg-transparent pl-3 text-base outline-none placeholder:text-[#65776b] sm:text-sm" />
 				<button type="submit" aria-label="Enviar mensagem" disabled={!enabled || !draft.trim()}
