@@ -20,22 +20,64 @@ export function canSpeak() {
 	return Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance);
 }
 
+// A Web Speech API não informa gênero. Só use vozes locais conhecidas em pt-BR.
+const aylaVoiceName = /^(?:Microsoft )?(?:Maria(?: Desktop)?|Francisca|Luciana)(?: \((?:Natural|Premium|Enhanced|Aprimorada)\))?$/i;
+
+/** @param {SpeechSynthesisVoice} [selected] */
+function findAylaVoice(selected) {
+	return window.speechSynthesis.getVoices().find((v) =>
+		v.localService && /^pt[-_]BR$/i.test(v.lang) &&
+		aylaVoiceName.test(v.name?.split(' - ')[0]) &&
+		(!selected || (v.voiceURI === selected.voiceURI && v.name === selected.name))
+	);
+}
+
+/**
+ * Alguns navegadores carregam as vozes em etapas. Escolha uma vez por chamada.
+ * @param {AbortSignal} signal
+ * @returns {Promise<SpeechSynthesisVoice | undefined>}
+ */
+export async function loadAylaVoice(signal) {
+	if (signal.aborted || !canSpeak()) return;
+	const synth = window.speechSynthesis;
+	const voice = findAylaVoice();
+	if (voice || !synth.addEventListener) return voice;
+
+	return new Promise((resolve) => {
+		const timeout = setTimeout(finish, 1500);
+		function finish() {
+			clearTimeout(timeout);
+			synth.removeEventListener('voiceschanged', onChange);
+			signal.removeEventListener('abort', finish);
+			resolve(signal.aborted ? undefined : findAylaVoice());
+		}
+		function onChange() {
+			if (findAylaVoice()) finish();
+		}
+		synth.addEventListener('voiceschanged', onChange);
+		signal.addEventListener('abort', finish, { once: true });
+	});
+}
+
 /**
  * Lê uma pergunta por partes para que as vozes que limitam o tamanho da fala
  * também consigam terminar o resumo. Cancela a leitura ao sair ou responder.
  * @param {string} text
  * @param {AbortSignal} signal
+ * @param {SpeechSynthesisVoice} [selected]
  */
-export async function speak(text, signal) {
+export async function speak(text, signal, selected) {
 	if (!canSpeak() || signal.aborted) return false;
 	const synth = window.speechSynthesis;
-	const voice = synth.getVoices().find((v) => v.localService && v.lang.toLowerCase() === 'pt-br');
+	let voice = selected;
 	const chunks = text.match(/.{1,150}(?:\s+|$)|.{1,150}/gu) ?? [];
 	for (const chunk of chunks) {
 		if (signal.aborted) return false;
+		voice = findAylaVoice(voice);
+		if (!voice) return false;
 		const utterance = new window.SpeechSynthesisUtterance(chunk.trim());
 		utterance.lang = 'pt-BR';
-		if (voice) utterance.voice = voice;
+		utterance.voice = voice;
 		const finished = await new Promise((resolve) => {
 			const timeout = setTimeout(cancel, 30000);
 			function cancel() {

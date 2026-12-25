@@ -110,7 +110,8 @@ async def voice_services():
             api_key=key,
             settings=OpenAIRealtimeTTSService.Settings(
                 voice="marin",
-                instructions="Leia exatamente o texto em português do Brasil, com sotaque brasileiro, "
+                instructions="Use sempre a mesma voz feminina adulta. Leia exatamente o texto "
+                             "em português do Brasil, com sotaque brasileiro, "
                              "em tom natural e acolhedor. Leia os números por extenso.",
             ),
         )

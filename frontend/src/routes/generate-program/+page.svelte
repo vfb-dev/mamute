@@ -5,7 +5,7 @@
 	import { onDestroy, onMount } from 'svelte';
 	import { useClerkContext } from 'svelte-clerk';
 	import Conversation from './Conversation.svelte';
-	import { canSpeak, listen, recognitionAPI, speak } from './browser-voice.js';
+	import { canSpeak, listen, loadAylaVoice, recognitionAPI, speak } from './browser-voice.js';
 
 	const clerk = useClerkContext();
 	const quotaError = 'O limite de uso do serviço de IA foi atingido. Tente novamente mais tarde.';
@@ -21,6 +21,8 @@
 	let choices = $state([]);
 	/** @type {AbortController | undefined} */
 	let speech;
+	/** @type {SpeechSynthesisVoice | undefined} */
+	let aylaVoice;
 	let showVoiceHint = $state(false);
 	let connecting = $state(false);
 	let muted = $state(false);
@@ -73,20 +75,21 @@
 		stopVoice();
 		speech = new AbortController();
 		const { signal } = speech;
-		botSpeaking = true;
-		const spoken = await speak(text, signal).catch(() => false);
+		botSpeaking = Boolean(aylaVoice);
+		const spoken = aylaVoice && await speak(text, signal, aylaVoice).catch(() => false);
 		if (signal.aborted) return;
 		botSpeaking = false;
 		if (stage === 'encerrada') {
 			await hangUp();
 			return;
 		}
-		if (!spoken && micAvailable) voiceNotice = 'Não consegui ler em voz alta. A pergunta está na conversa.';
+		if (!spoken) voiceNotice = 'A voz da Ayla está indisponível. Acompanhe as perguntas por texto.';
 		await listenForReply();
 	}
 
 	async function hangUp(message = '') {
 		stopVoice();
+		aylaVoice = undefined;
 		voiceNotice = '';
 		session?.abort();
 		session = undefined;
@@ -191,6 +194,15 @@
 			const url = new URL(chat ? '/api/voice/chat' : '/api/voice/call', location.href);
 			url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
 			if (chat || browserVoice) {
+				if (browserVoice) {
+					const voice = await loadAylaVoice(signal);
+					if (signal.aborted) return;
+					aylaVoice = voice;
+					if (!voice && !micAvailable) {
+						fail('A voz da Ayla e o microfone estão indisponíveis neste navegador. Use o chat.');
+						return;
+					}
+				}
 				if (browserVoice && !micAvailable) {
 					muted = true;
 					voiceNotice = window.isSecureContext
