@@ -19,6 +19,9 @@ services:
     build: ./backend
     restart: unless-stopped
     networks: [default, database]
+    # Only the host's Nginx should reach these application ports.
+    ports:
+      - "127.0.0.1:8100:8000"
     env_file: ./backend/.env
     environment:
       DB_HOST: db
@@ -48,6 +51,8 @@ services:
       context: ./frontend
       dockerfile: Dockerfile.prod
     restart: unless-stopped
+    ports:
+      - "127.0.0.1:3100:3000"
     env_file: ./frontend/.env
     environment:
       ORIGIN: "https://${MAMUTE_DOMAIN:?Set MAMUTE_DOMAIN in backend/.env}"
@@ -66,29 +71,9 @@ services:
       timeout: 6s
       retries: 3
 
-  caddy:
-    image: caddy:2.11.9-alpine
-    restart: unless-stopped
-    environment:
-      MAMUTE_DOMAIN: "${MAMUTE_DOMAIN:?Set MAMUTE_DOMAIN in backend/.env}"
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
-    depends_on:
-      backend:
-        condition: service_healthy
-      frontend:
-        condition: service_healthy
-
 networks:
   database:
     internal: true
 
 volumes:
   postgres_data:
-  caddy_data:
-  caddy_config:

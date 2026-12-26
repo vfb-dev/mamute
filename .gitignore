@@ -6,13 +6,11 @@
 !.env.sample
 !.env_sample
 
-# TLS credentials and local copies of Caddy storage
+# TLS credentials
 *.pem
 *.key
 *.p12
 *.pfx
-/caddy_data/
-/caddy_config/
 
 # PostgreSQL data and database backups
 /postgres_data/
