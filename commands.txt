@@ -1,10 +1,15 @@
-# Docker Commands
+# Configure backend/.env and frontend/.env before deploying.
 
-# Build and start frontend and backend
-sudo docker compose --env-file backend/.env -f compose.prod.yaml up -d --build frontend backend
+# Validate Compose and Caddy
+sudo docker compose --env-file backend/.env -f compose.prod.yaml config --quiet
+sudo docker compose --env-file backend/.env -f compose.prod.yaml run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+# Start all services, including Caddy
+sudo docker compose --env-file backend/.env -f compose.prod.yaml up -d --build --wait --wait-timeout 240
+
+# Inspect startup and health
+sudo docker compose --env-file backend/.env -f compose.prod.yaml ps
+sudo docker compose --env-file backend/.env -f compose.prod.yaml logs --tail 100 caddy backend frontend
 
 # Stop and remove containers and networks
 sudo docker compose --env-file backend/.env -f compose.prod.yaml down
-
-# Check container status
-sudo docker compose --env-file backend/.env -f compose.prod.yaml ps

@@ -49,6 +49,7 @@ class ClerkWebhookTests(TestCase):
             data=payload.encode("utf-8"),
             content_type="application/json",
             headers=headers,
+            secure=True,
         )
 
     def test_signed_event_creates_user_and_profile_once(self):

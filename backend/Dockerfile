@@ -6,8 +6,11 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev
 
-ENV PATH="/app/.venv/bin:$PATH"
+ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+RUN useradd --system --create-home mamute
 COPY prepare_kokoro.py ./
 COPY plans/guided.py plans/kokoro.py ./plans/
-RUN python prepare_kokoro.py
+# NamedTemporaryFile creates 0600 files. The service only needs read access.
+RUN python prepare_kokoro.py && chmod 0644 models/kokoro/*
 COPY . .
+USER mamute

@@ -1,6 +1,8 @@
 services:
   db:
     image: postgres:17
+    restart: unless-stopped
+    networks: [database]
     environment:
       POSTGRES_DB: ${DB_NAME:?Set DB_NAME in backend/.env}
       POSTGRES_USER: ${DB_USER:?Set DB_USER in backend/.env}
@@ -15,24 +17,78 @@ services:
 
   backend:
     build: ./backend
+    restart: unless-stopped
+    networks: [default, database]
     env_file: ./backend/.env
     environment:
       DB_HOST: db
-      DEBUG: "true"
-      ALLOWED_HOSTS: "${ALLOWED_HOSTS:-.localhost,127.0.0.1,[::1],backend},46.225.176.173"
-      VOICE_ORIGINS: "${VOICE_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173},${MAMUTE_PUBLIC_ORIGIN:-http://46.225.176.173:5173}"
+      DEBUG: "false"
+      SECRET_KEY: "${SECRET_KEY:?Set a strong SECRET_KEY in backend/.env}"
+      ALLOWED_HOSTS: "${MAMUTE_DOMAIN:?Set MAMUTE_DOMAIN in backend/.env}"
+      VOICE_ORIGINS: "https://${MAMUTE_DOMAIN:?Set MAMUTE_DOMAIN in backend/.env}"
     depends_on:
       db:
         condition: service_healthy
-    command: ["sh", "-c", "python manage.py migrate && exec uvicorn backend.asgi:application --host 0.0.0.0 --port 8000 --ws-max-size 32768"]
+    command:
+      - sh
+      - -ec
+      - |
+        python manage.py check --deploy
+        python manage.py migrate --noinput
+        exec uvicorn backend.asgi:application --host 0.0.0.0 --port 8000 --ws-max-size 32768
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz', timeout=4).close()"]
+      start_period: 60s
+      interval: 20s
+      timeout: 6s
+      retries: 3
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.prod
+    restart: unless-stopped
     env_file: ./frontend/.env
     environment:
-      CLERK_WEBHOOK_PROXY_TARGET: http://backend:8000
+      ORIGIN: "https://${MAMUTE_DOMAIN:?Set MAMUTE_DOMAIN in backend/.env}"
+    command:
+      - sh
+      - -ec
+      - |
+        case "$$PUBLIC_CLERK_PUBLISHABLE_KEY:$$CLERK_SECRET_KEY" in
+          pk_live_?*:sk_live_?*) exec node build ;;
+          *) echo "Set production Clerk keys in frontend/.env" >&2; exit 1 ;;
+        esac
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/', {redirect:'manual'}).then(r => process.exit(r.ok ? 0 : 1))"]
+      start_period: 15s
+      interval: 20s
+      timeout: 6s
+      retries: 3
+
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    environment:
+      MAMUTE_DOMAIN: "${MAMUTE_DOMAIN:?Set MAMUTE_DOMAIN in backend/.env}"
     ports:
-      - "0.0.0.0:5173:5173"
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+
+networks:
+  database:
+    internal: true
 
 volumes:
   postgres_data:
+  caddy_data:
+  caddy_config:
